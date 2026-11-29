@@ -72,9 +72,14 @@ public final class Standards {
 
 	public static void importAccounts(){
 		List<File> sources = new ArrayList<File>();
+		// The pre-1.0 user.cfg goes first, the order the old Config.load() merge
+		// produced: an account stored there still wins over the same account in a
+		// .ias file. It is the only source with plain credentials, so it is the only
+		// one converted without decrypting, and its records become accounts here
+		// instead of being merged into the database verbatim.
+		processData(getConfigV1(sources), false);
 		processData(getConfigV3(sources));
 		processData(getConfigV2(sources));
-		processData(getConfigV1(sources), false);
 		deleteMigratedSources(sources);
 	}
 
@@ -87,20 +92,25 @@ public final class Standards {
 	private static void deleteMigratedSources(List<File> sources){
 		if(sources.isEmpty())
 			return;
+		File database = new File(IASFOLDER, cfgn);
 		try{
 			if(Config.getInstance() == null){
 				System.err.println("IAS: Account storage is not loaded, keeping " + sources);
 				return;
 			}
-			Config.save();
+			// False means the database file was not replaced, so the accounts this
+			// run converted exist only in memory and the legacy files are kept.
+			if(!Config.save()){
+				System.err.println("IAS: Could not write " + database + ", keeping " + sources);
+				return;
+			}
 		}catch(Throwable t){
 			System.err.println("IAS: Could not save the migrated accounts, keeping " + sources);
 			t.printStackTrace();
 			return;
 		}
-		File saved = new File(IASFOLDER, cfgn);
-		if(!saved.isFile() || saved.length() == 0L){
-			// Config.save() swallows IOExceptions, so a missing or empty file means the write failed.
+		if(!database.isFile() || database.length() == 0L){
+			// Belt and braces: a written database is a real file with content.
 			System.err.println("IAS: Migrated account database was not written, keeping " + sources);
 			return;
 		}
@@ -134,7 +144,12 @@ public final class Standards {
 			// worker merge can duplicate an account or break the iteration. The
 			// lookups that reach Config are evaluated first: the merge holds Config's
 			// monitors and then this list's, never the other way round.
-			ArrayList<AccountData> oldAlts = ((AltDatabase) olddata.getKey("altaccounts")).getAlts();
+			AltDatabase oldDb = (AltDatabase) olddata.getKey("altaccounts");
+			ArrayList<AccountData> oldAlts = oldDb == null ? null : oldDb.getAlts();
+			if (oldAlts == null) {
+				System.err.println("IAS: Legacy account file had no altaccounts entry, skipping it");
+				return;
+			}
 			ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
 			synchronized (alts) {
 				for(AccountData data:oldAlts){
@@ -164,12 +179,13 @@ public final class Standards {
 		File f = new File(IASFOLDER, ".ias");
 		Config cfg = null;
 		if (f.exists()) {
-			sources.add(f);
 			try {
 				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(f));
 				cfg = (Config) stream.readObject();
 				stream.close();
+				sources.add(f);
 			} catch (IOException | ClassNotFoundException e) {
+				System.err.println("IAS: Could not read " + f + ", keeping it");
 				e.printStackTrace();
 			}
 		}
@@ -180,12 +196,13 @@ public final class Standards {
 		File f = new File(Minecraft.getInstance().gameDir, ".ias");
 		Config cfg = null;
 		if (f.exists()) {
-			sources.add(f);
 			try {
 				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(f));
 				cfg = (Config) stream.readObject();
 				stream.close();
+				sources.add(f);
 			} catch (IOException | ClassNotFoundException e) {
+				System.err.println("IAS: Could not read " + f + ", keeping it");
 				e.printStackTrace();
 			}
 		}
@@ -196,12 +213,13 @@ public final class Standards {
 		File f = new File(Minecraft.getInstance().gameDir, "user.cfg");
 		Config cfg = null;
 		if (f.exists()) {
-			sources.add(f);
 			try {
 				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(f));
 				cfg = (Config) stream.readObject();
 				stream.close();
+				sources.add(f);
 			} catch (IOException | ClassNotFoundException e) {
+				System.err.println("IAS: Could not read " + f + ", keeping it");
 				e.printStackTrace();
 			}
 		}

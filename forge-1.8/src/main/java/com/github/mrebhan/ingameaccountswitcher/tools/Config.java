@@ -2,13 +2,13 @@ package com.github.mrebhan.ingameaccountswitcher.tools;
 
 import com.github.mrebhan.ingameaccountswitcher.tools.alt.AccountData;
 import com.github.mrebhan.ingameaccountswitcher.tools.alt.AltDatabase;
-import net.minecraft.client.Minecraft;
 import the_fireplace.iasencrypt.Standards;
 
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.DosFileAttributeView;
 import java.nio.file.attribute.DosFileAttributes;
 import java.security.MessageDigest;
@@ -23,11 +23,16 @@ public class Config implements Serializable {
 
 	private static final char[] HEX = "0123456789abcdef".toCharArray();
 
-	private static final String legacyFileName = "user.cfg";
-
 	private static Config instance = null;
 
 	private static final String configFileName = Standards.cfgn;
+
+	/**
+	 * Per-process suffix for the temp file: the Forge and the Ornithe build
+	 * share this folder, and two clients saving at once must never write the
+	 * same temp file. Stable per process, so no orphaned temps accumulate.
+	 */
+	private static final String TMP_SUFFIX = ".tmp" + java.lang.management.ManagementFactory.getRuntimeMXBean().getName().split("@")[0];
 
 	/**
 	 * Fingerprint of the account database file as this process last read or
@@ -48,9 +53,16 @@ public class Config implements Serializable {
 	}
 
 	public void setKey(Pair<String, Object> key) {
-		if (this.getKey(key.getValue1()) != null)
+		// Read first: getKey loads a config that was not read yet.
+		this.getKey(key.getValue1());
+		// One critical section with the snapshot in saveToFile(), so a save on
+		// another thread never sees the key removed but not yet re-added.
+		// removeKey drops every entry with this key, so the old null check was
+		// redundant.
+		synchronized (field_218893_c) {
 			this.removeKey(key.getValue1());
-		field_218893_c.add(key);
+			field_218893_c.add(key);
+		}
 		save();
 	}
 
@@ -86,26 +98,16 @@ public class Config implements Serializable {
 	}
 
 	public static synchronized void load() {
-		Config legacy = loadFromOld();
+		// The pre-1.0 user.cfg is not merged here: its records hold plain
+		// credentials, so they have to go through the credential conversion in
+		// Standards, which also deletes the file once the converted accounts are on
+		// disk. Merging them verbatim into the encrypted database, as this method
+		// used to, left plain records the account selector could not decrypt.
 		readFromFile();
-		if (legacy == null)
-			return;
-		boolean merged = instance.mergeFrom(legacy);
-		if (merged && !save()) {
-			System.err.println("IAS: Could not write " + configFile() + ", keeping " + legacyFile());
-			return;
-		}
-		File migrated = legacyFile();
-		if (migrated.exists() && !migrated.delete())
-			System.err.println("IAS: Could not delete the migrated " + migrated);
 	}
 
 	private static File configFile() {
 		return new File(Standards.IASFOLDER, configFileName);
-	}
-
-	private static File legacyFile() {
-		return new File(Minecraft.getMinecraft().mcDataDir, legacyFileName);
 	}
 
 	/**
@@ -305,63 +307,131 @@ public class Config implements Serializable {
 		}
 	}
 
+	/**
+	 * Writes the account database to a file next to it and only moves that file
+	 * over the database once it is complete, so a failed write or a crash leaves
+	 * the stored accounts intact instead of truncated.
+	 *
+	 * @return whether the database file was replaced
+	 */
 	private static boolean saveToFile() {
 		File file = configFile();
-		try{
-			Path path = file.toPath();
-			DosFileAttributes attr = Files.readAttributes(path, DosFileAttributes.class);
-			DosFileAttributeView view = Files.getFileAttributeView(path, DosFileAttributeView.class);
-			if(attr.isHidden())
-				view.setHidden(false);
-		}catch(NoSuchFileException e) {
-
-		}catch(Exception e){
-			e.printStackTrace();
-		}
-		boolean written;
+		File temp = new File(file.getPath() + TMP_SUFFIX);
+		byte[] data = serializeSnapshot();
+		if (data == null)
+			return false;
 		try {
-			ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(file));
-			out.writeObject(instance);
-			out.close();
-			written = true;
+			OutputStream out = new FileOutputStream(temp);
+			try {
+				out.write(data);
+				out.flush();
+			} finally {
+				out.close();
+			}
 		} catch (IOException e) {
 			e.printStackTrace();
-			written = false;
+			remove(temp);
+			return false;
 		}
-		if (written)
-			knownDiskStamp = stampOf(file);
-		try{
-			Path path = file.toPath();
-			DosFileAttributes attr = Files.readAttributes(path, DosFileAttributes.class);
-			DosFileAttributeView view = Files.getFileAttributeView(path, DosFileAttributeView.class);
-			if(!attr.isHidden())
-				view.setHidden(true);
-		}catch(Exception e){
-			e.printStackTrace();
-		}
-		return written;
+		// renameTo refuses to replace a hidden file on Windows, so the old database
+		// is unhidden for the move and the replaced one is hidden again afterwards.
+		setHidden(temp, true);
+		setHidden(file, false);
+		boolean moved = move(temp, file);
+		if (!moved)
+			remove(temp);
+		setHidden(file, true);
+		if (!moved)
+			return false;
+		knownDiskStamp = stampOf(file);
+		return true;
 	}
 
 	/**
-	 * Reads the pre-1.0 account file without deleting it. The caller only removes
-	 * it once the converted accounts are in the database on disk, so a crash
-	 * during startup cannot lose them.
+	 * Serializes this database into memory while holding the monitors the merge in
+	 * {@link #mergeFrom(Config)} takes, so the walk cannot race an edit of the pair
+	 * list or of the live account list on the client thread. The bytes reach the
+	 * disk afterwards, outside those monitors, so a slow disk does not stall the
+	 * client thread either.
+	 *
+	 * @return the stored form of this database, or {@code null} when it cannot be
+	 *         serialized
 	 */
-	private static Config loadFromOld(){
-		File f = legacyFile();
-		if (f.exists()) {
+	private static byte[] serializeSnapshot() {
+		Config current = instance;
+		if (current == null || current.field_218893_c == null)
+			return null;
+		ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+		try {
+			ObjectOutputStream out = new ObjectOutputStream(buffer);
 			try {
-				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(f));
-				Config legacy = (Config) stream.readObject();
-				stream.close();
-				System.out.println("Loaded data from old file");
-				return legacy;
-			} catch (IOException e) {
-				e.printStackTrace();
-			} catch (ClassNotFoundException e) {
-				e.printStackTrace();
+				// Pairs first, then the account list: the merge takes the same two
+				// monitors in that order, and an ArrayList cannot be walked while the
+				// client thread removes or adds a row.
+				synchronized (current.field_218893_c) {
+					int index = indexOfKey(current.field_218893_c, "altaccounts");
+					Object accounts = index < 0 ? null : current.field_218893_c.get(index).getValue2();
+					ArrayList<AccountData> alts = accounts instanceof AltDatabase ? ((AltDatabase) accounts).getAlts() : null;
+					if (alts == null) {
+						out.writeObject(current);
+					} else {
+						synchronized (alts) {
+							out.writeObject(current);
+						}
+					}
+				}
+			} finally {
+				out.close();
 			}
+		} catch (IOException e) {
+			System.err.println("IAS: Could not serialize the account database, keeping the stored version");
+			e.printStackTrace();
+			return null;
 		}
-		return null;
+		return buffer.toByteArray();
+	}
+
+	/**
+	 * Replaces {@code to} with {@code from}. {@link Files#move} swaps the file in
+	 * one step on both platforms; {@link File#renameTo} is only a fallback, as it
+	 * refuses to replace an existing file on Windows.
+	 */
+	private static boolean move(File from, File to) {
+		try {
+			Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+			return true;
+		} catch (Exception e) {
+			// Recoverable: the renameTo fallback below usually succeeds; keep the log quiet.
+			System.err.println("IAS: Could not replace " + to + " with " + from + ", trying renameTo");
+		}
+		if (from.renameTo(to))
+			return true;
+		System.err.println("IAS: Could not write " + to + ", keeping the stored accounts");
+		return false;
+	}
+
+	private static void remove(File file) {
+		if (file.exists() && !file.delete())
+			System.err.println("IAS: Could not delete " + file);
+	}
+
+	/**
+	 * Sets or clears the hidden attribute, which the account files carry on
+	 * Windows. Missing files and file systems without DOS attributes are ignored.
+	 */
+	private static void setHidden(File file, boolean hidden) {
+		try {
+			Path path = file.toPath();
+			DosFileAttributes attr = Files.readAttributes(path, DosFileAttributes.class);
+			if (attr.isHidden() == hidden)
+				return;
+			DosFileAttributeView view = Files.getFileAttributeView(path, DosFileAttributeView.class);
+			if (view != null)
+				view.setHidden(hidden);
+		} catch (NoSuchFileException e) {
+			// Nothing to mark yet.
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
 	}
 }

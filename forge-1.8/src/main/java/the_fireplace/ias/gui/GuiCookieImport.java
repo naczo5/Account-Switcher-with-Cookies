@@ -31,6 +31,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,6 +54,13 @@ public class GuiCookieImport extends GuiScreen {
     private String savedPaste = "";
     /** Files picked via Browse (multi-select). Empty = parse pathInput text. */
     private final List<String> selectedFiles = new ArrayList<String>();
+    /**
+     * True while {@link #pathInput} still shows a picked or programmatic file list
+     * untouched by the user. The field caps its text at 4096 characters, so an
+     * unedited field must never be parsed back into paths: {@link #selectedFiles} is
+     * the authoritative list for it. Only typed or pasted text is parsed.
+     */
+    private boolean pathListUnedited;
     private final List<String> statusLines = new ArrayList<String>();
 
     // Live batch state, written by the import worker and read by the render thread.
@@ -72,6 +80,14 @@ public class GuiCookieImport extends GuiScreen {
     private volatile boolean skipRequested;
     private volatile long lastSkipNanos;
     private volatile Thread importThread;
+    /**
+     * Generation of the import runs started by this screen. A run's cleanup may only
+     * clear {@link #importing}, {@link #importThread} and the batch state while it is
+     * still the newest run: the Import button is re-enabled by a finishing run before
+     * its worker reaches the finally block, so a stale worker's cleanup would wipe the
+     * run the user started in that window.
+     */
+    private final AtomicLong importRuns = new AtomicLong();
     /** Bumped on every Browse request and on close, so late picker results are dropped. */
     private volatile int browseRequest;
 
@@ -208,7 +224,13 @@ public class GuiCookieImport extends GuiScreen {
             public void run() {
                 try {
                     final List<String> paths = CookieFileDialogs.pickFiles(I18n.format("ias.cookie.browse"), start);
+                    if (paths == null) {
+                        // No native picker can run on this client: use the in-game browser.
+                        openBrowserOnGameThread(request, start);
+                        return;
+                    }
                     if (paths.isEmpty()) {
+                        // The user cancelled the picker; nothing to import.
                         return;
                     }
                     Minecraft.getMinecraft().addScheduledTask(new Runnable() {
@@ -221,18 +243,23 @@ public class GuiCookieImport extends GuiScreen {
                         }
                     });
                 } catch (Throwable t) {
-                    Minecraft.getMinecraft().addScheduledTask(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (!acceptBrowseResult(request)) {
-                                return;
-                            }
-                            openInGameBrowser(start);
-                        }
-                    });
+                    openBrowserOnGameThread(request, start);
                 }
             }
         }, "IAS/CookieBrowse").start();
+    }
+
+    /** Opens the in-game file browser unless a newer Browse request or an import owns the screen. */
+    private void openBrowserOnGameThread(final int request, final String start) {
+        Minecraft.getMinecraft().addScheduledTask(new Runnable() {
+            @Override
+            public void run() {
+                if (!acceptBrowseResult(request)) {
+                    return;
+                }
+                openInGameBrowser(start);
+            }
+        });
     }
 
     /**
@@ -260,6 +287,7 @@ public class GuiCookieImport extends GuiScreen {
         }
         selectedFiles.clear();
         selectedFiles.addAll(paths);
+        pathListUnedited = true;
         String joined = joinPaths(paths);
         savedPath = joined;
         if (pathInput != null) {
@@ -304,6 +332,8 @@ public class GuiCookieImport extends GuiScreen {
         pasteMode = false;
         selectedFiles.clear();
         selectedFiles.addAll(paths);
+        // The list is the import source, whatever the 4096-char field can show of it.
+        pathListUnedited = true;
         StringBuilder joined = new StringBuilder();
         for (int i = 0; i < paths.size(); i++) {
             if (i > 0) {
@@ -361,6 +391,7 @@ public class GuiCookieImport extends GuiScreen {
         beginBatch(jobs.size());
         postStatus(I18n.format("ias.cookie.multi.progress", 1, jobs.size()));
         initGui();
+        final long run = importRuns.incrementAndGet();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -370,22 +401,24 @@ public class GuiCookieImport extends GuiScreen {
                 } catch (Throwable t) {
                     // An uncaught exception would silently kill this thread and leave the screen
                     // stuck on the last status line with importing == true.
-                    failImport(t);
+                    failImport(t, run);
                 } finally {
-                    importThread = null;
-                    releaseImport();
+                    releaseImport(run);
                 }
             }
         }, "IAS/LocaltsImport").start();
     }
 
     /** Shows an unexpected worker-thread failure on the game thread and unlocks the screen. */
-    private void failImport(final Throwable t) {
+    private void failImport(final Throwable t, final long run) {
         t.printStackTrace();
         try {
             Minecraft.getMinecraft().addScheduledTask(new Runnable() {
                 @Override
                 public void run() {
+                    if (importRuns.get() != run) {
+                        return;
+                    }
                     // Unlock first: this screen instance is reused after the file browser closes it.
                     importing = false;
                     resetBatch();
@@ -397,8 +430,10 @@ public class GuiCookieImport extends GuiScreen {
                 }
             });
         } catch (Throwable ignored) {
-            importing = false;
-            resetBatch();
+            if (importRuns.get() == run) {
+                importing = false;
+                resetBatch();
+            }
         }
     }
 
@@ -728,24 +763,29 @@ public class GuiCookieImport extends GuiScreen {
      * path it exited on. A skipped, timed-out, failed or closed import must not
      * leave {@link #importing} true, or the screen reopens as a progress page with
      * no worker behind it.
+     *
+     * @param run generation of the exiting worker, so a superseded run cannot clear
+     *            the state of the run the user started after it
      */
-    private void releaseImport() {
+    private void releaseImport(final long run) {
         try {
             Minecraft.getMinecraft().addScheduledTask(new Runnable() {
                 @Override
                 public void run() {
-                    finishWorker();
+                    finishWorker(run);
                 }
             });
         } catch (Throwable ignored) {
             // Shutting down: nothing will render this screen again.
-            importing = false;
-            resetBatch();
+            if (importRuns.get() == run) {
+                importing = false;
+                resetBatch();
+            }
         }
     }
 
-    private void finishWorker() {
-        if (importThread != null) {
+    private void finishWorker(final long run) {
+        if (importRuns.get() != run) {
             // A newer worker already owns the screen state.
             return;
         }
@@ -1045,17 +1085,17 @@ public class GuiCookieImport extends GuiScreen {
         statusLines.add(I18n.format("ias.login.cookiesToMsaMsr"));
         final String source = raw;
         final boolean fromPath = !pasteMode;
-        // Snapshot the multi-file selection; manual edits fall back to parsing the field.
+        // Snapshot the multi-file selection. A picked or programmatic list is used
+        // verbatim: the field truncates at 4096 characters, so parsing it back would
+        // silently drop the files it could not show. Only user-typed text is parsed.
         final List<String> files;
         if (fromPath) {
-            List<String> typed = splitPaths(source);
-            if (!selectedFiles.isEmpty() && typed.size() == selectedFiles.size()
-                    && selectedFiles.containsAll(typed)) {
+            if (!selectedFiles.isEmpty() && pathListUnedited) {
                 files = new ArrayList<String>(selectedFiles);
             } else {
-                files = typed;
+                files = splitPaths(source);
                 selectedFiles.clear();
-                selectedFiles.addAll(typed);
+                selectedFiles.addAll(files);
             }
         } else {
             files = new ArrayList<String>();
@@ -1065,6 +1105,7 @@ public class GuiCookieImport extends GuiScreen {
         if (multiFile) {
             initGui();
         }
+        final long run = importRuns.incrementAndGet();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1161,6 +1202,9 @@ public class GuiCookieImport extends GuiScreen {
                         Minecraft.getMinecraft().addScheduledTask(new Runnable() {
                             @Override
                             public void run() {
+                                if (importRuns.get() != run) {
+                                    return;
+                                }
                                 showError(formatError(err));
                                 importing = false;
                                 resetBatch();
@@ -1169,8 +1213,7 @@ public class GuiCookieImport extends GuiScreen {
                         });
                     }
                 } finally {
-                    importThread = null;
-                    releaseImport();
+                    releaseImport(run);
                 }
             }
 
@@ -1692,7 +1735,12 @@ public class GuiCookieImport extends GuiScreen {
         if (pasteMode && pasteInput != null) {
             pasteInput.textboxKeyTyped(typedChar, keyCode);
         } else if (!pasteMode && pathInput != null) {
+            String before = pathInput.getText();
             pathInput.textboxKeyTyped(typedChar, keyCode);
+            if (!pathInput.getText().equals(before)) {
+                // Typed or pasted text is what the user sees, so it becomes the source.
+                pathListUnedited = false;
+            }
         }
         super.keyTyped(typedChar, keyCode);
     }

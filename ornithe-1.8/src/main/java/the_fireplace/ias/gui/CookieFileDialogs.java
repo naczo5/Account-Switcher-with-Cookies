@@ -78,8 +78,13 @@ public final class CookieFileDialogs {
     }
 
     /**
-     * Multi-file picker for cookie imports. Returns an empty list when the
-     * user cancels. Supports {@code ;}-separated manual entry via the caller.
+     * Multi-file picker for cookie imports. Supports {@code ;}-separated manual
+     * entry via the caller.
+     *
+     * @return Selected paths, empty when the user cancelled or picked nothing, or
+     *         {@code null} when no picker could be shown at all (a headless client,
+     *         for example), so the caller can fall back to the in-game browser
+     *         instead of treating a missing picker as a cancellation.
      */
     public static List<String> pickFiles(String title, String startPath) throws Exception {
         if (isHeadless()) {
@@ -90,6 +95,9 @@ public final class CookieFileDialogs {
             }
         }
         final List<String> result = new ArrayList<String>();
+        // A failed attempt throws before its dialog is up. Only a dialog that was
+        // actually displayed can report "the user cancelled".
+        final boolean[] shown = new boolean[1];
         SwingUtilities.invokeAndWait(new Runnable() {
             @Override
             public void run() {
@@ -109,6 +117,7 @@ public final class CookieFileDialogs {
                         }
                     }
                     dialog.setVisible(true);
+                    shown[0] = true;
                     File[] files = null;
                     try {
                         files = dialog.getFiles();
@@ -150,7 +159,10 @@ public final class CookieFileDialogs {
                             chooser.setSelectedFile(file);
                         }
                     }
-                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    int choice = chooser.showOpenDialog(null);
+                    // Returning at all means the chooser was on screen; a cancel is the user's answer.
+                    shown[0] = true;
+                    if (choice == JFileChooser.APPROVE_OPTION) {
                         File[] files = chooser.getSelectedFiles();
                         if (files != null && files.length > 0) {
                             for (File f : files) {
@@ -166,7 +178,7 @@ public final class CookieFileDialogs {
                 }
             }
         });
-        return result;
+        return shown[0] ? result : null;
     }
 
     /**
