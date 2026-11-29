@@ -10,6 +10,7 @@ import org.lwjgl.input.Keyboard;
 import the_fireplace.iasencrypt.EncryptionTools;
 
 import java.io.IOException;
+import java.util.ArrayList;
 
 /**
  * @author evilmidget38
@@ -139,9 +140,15 @@ public abstract class AbstractAccountGui extends Screen
 	}
 
 	protected boolean accountNotInList(){
-		for(AccountData data : AltDatabase.getInstance().getAlts())
-			if(EncryptionTools.decode(data.user).equals(getUsername()))
-				return false;
+		// The merge in Config.save() can run on a worker thread, so this pass is
+		// paired with that merge's lock. The scan is short and runs from tick(), so
+		// holding the monitor here cannot stall a frame behind a merge.
+		ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
+		synchronized (alts) {
+			for(AccountData data : alts)
+				if(EncryptionTools.decode(data.user).equals(getUsername()))
+					return false;
+		}
 		return true;
 	}
 

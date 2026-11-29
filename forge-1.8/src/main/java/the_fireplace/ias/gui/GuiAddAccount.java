@@ -48,6 +48,10 @@ public class GuiAddAccount extends AbstractAccountGui {
 	@Override
 	public void complete()
 	{
-		AltDatabase.getInstance().getAlts().add(new ExtendedAccountData(getUsername(), getPassword(), getUsername()));
+		ExtendedAccountData account = new ExtendedAccountData(getUsername(), getPassword(), getUsername());
+		java.util.ArrayList<com.github.mrebhan.ingameaccountswitcher.tools.alt.AccountData> alts = AltDatabase.getInstance().getAlts();
+		synchronized (alts) {
+			alts.add(account);
+		}
 	}
 }

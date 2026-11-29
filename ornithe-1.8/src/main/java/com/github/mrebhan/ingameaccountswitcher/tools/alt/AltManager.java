@@ -12,6 +12,7 @@ import the_fireplace.ias.account.AlreadyLoggedInException;
 import the_fireplace.ias.config.ConfigValues;
 import the_fireplace.iasencrypt.EncryptionTools;
 
+import java.util.ArrayList;
 import java.util.UUID;
 /**
  * @author MRebhan
@@ -41,12 +42,17 @@ public class AltManager {
 		if(!Minecraft.getInstance().getSession().getUsername().equals(EncryptionTools.decode(username)) || Minecraft.getInstance().getSession().getAccessToken().equals("0")){
 			if (!Minecraft.getInstance().getSession().getAccessToken().equals("0"))
 			{
-				for (AccountData data : AltDatabase.getInstance().getAlts())
-				{
-					if (data.alias.equals(Minecraft.getInstance().getSession().getUsername()) && data.user.equals(username))
+				// The merge in Config.save() can run on a worker thread; pair this
+				// lookup with that merge's lock so the list cannot change mid-iteration.
+				ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
+				synchronized (alts) {
+					for (AccountData data : alts)
 					{
-						throwable = new AlreadyLoggedInException();
-						return throwable;
+						if (data.alias.equals(Minecraft.getInstance().getSession().getUsername()) && data.user.equals(username))
+						{
+							throwable = new AlreadyLoggedInException();
+							return throwable;
+						}
 					}
 				}
 			}
@@ -57,10 +63,15 @@ public class AltManager {
 				this.auth.logIn();
 				Session session = new Session(this.auth.getSelectedProfile().getName(), UUIDTypeAdapter.fromUUID(auth.getSelectedProfile().getId()), this.auth.getAuthenticatedToken(), this.auth.getUserType().getName());
 				MR.setSession(session);
-				for (int i = 0; i < AltDatabase.getInstance().getAlts().size(); i++) {
-					AccountData data = AltDatabase.getInstance().getAlts().get(i);
-					if (data.user.equals(username) && data.pass.equals(password)) {
-						data.alias = session.getUsername();
+				// The merge in Config.save() can run on a worker thread; hold that
+				// merge's lock across the scan and the alias writes it makes.
+				ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
+				synchronized (alts) {
+					for (int i = 0; i < alts.size(); i++) {
+						AccountData data = alts.get(i);
+						if (data.user.equals(username) && data.pass.equals(password)) {
+							data.alias = session.getUsername();
+						}
 					}
 				}
 			} catch (Exception e) {

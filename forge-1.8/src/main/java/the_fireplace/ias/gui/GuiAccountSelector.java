@@ -345,7 +345,10 @@ public class GuiAccountSelector extends GuiScreen {
 			// Stop any running Hypixel check so it cannot write results for removed accounts.
 			hypixelCheckId++;
 			hypixelCheckRunning = false;
-			AltDatabase.getInstance().getAlts().clear();
+			ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
+			synchronized (alts) {
+				alts.clear();
+			}
 			hypixelResults.clear();
 			hypixelPhases.clear();
 			saveHypixelResults();
@@ -360,7 +363,10 @@ public class GuiAccountSelector extends GuiScreen {
 	 * Delete the selected account
 	 */
 	private void delete(){
-		AltDatabase.getInstance().getAlts().remove(getCurrentAsEditable());
+		ArrayList<AccountData> alts = getAccountList();
+		synchronized (alts) {
+			alts.remove(getCurrentAsEditable());
+		}
 		if(selectedAccountIndex > 0)
 			selectedAccountIndex--;
 		updateQueried();

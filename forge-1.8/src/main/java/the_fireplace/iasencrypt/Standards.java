@@ -110,8 +110,12 @@ public final class Standards {
 		}
 	}
 
-	private static boolean hasData(AccountData data){
-		for(AccountData edata:AltDatabase.getInstance().getAlts()){
+	/**
+	 * Dedupe scan over {@code alts}, the live account list. The caller holds that
+	 * list's monitor, the one the merge in Config.save() uses.
+	 */
+	private static boolean hasData(ArrayList<AccountData> alts, AccountData data){
+		for(AccountData edata:alts){
 			if(edata.equalsBasic(data)){
 				return true;
 			}
@@ -125,10 +129,19 @@ public final class Standards {
 
 	private static void processData(Config olddata, boolean decrypt){
 		if(olddata != null){
-			for(AccountData data:((AltDatabase) olddata.getKey("altaccounts")).getAlts()){
-				AccountData data2 = convertData(data, decrypt);
-				if(!hasData(data2))
-					AltDatabase.getInstance().getAlts().add(data2);
+			// The dedupe read and the append below touch the same live list, so they
+			// share one critical section with the merge in Config.save(); otherwise a
+			// worker merge can duplicate an account or break the iteration. The
+			// lookups that reach Config are evaluated first: the merge holds Config's
+			// monitors and then this list's, never the other way round.
+			ArrayList<AccountData> oldAlts = ((AltDatabase) olddata.getKey("altaccounts")).getAlts();
+			ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
+			synchronized (alts) {
+				for(AccountData data:oldAlts){
+					AccountData data2 = convertData(data, decrypt);
+					if(!hasData(alts, data2))
+						alts.add(data2);
+				}
 			}
 		}
 	}

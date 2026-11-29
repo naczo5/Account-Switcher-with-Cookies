@@ -78,6 +78,12 @@ public class GuiCookieImport extends Screen {
 
     // Written by import worker threads, read by the render thread.
     private final List<String> failures = new CopyOnWriteArrayList<String>();
+    /**
+     * Entries in {@link #failures} that report a failed config write instead of a
+     * failed import. The failure header counts records, not save notes, so it
+     * subtracts this.
+     */
+    private volatile int saveFailureCount;
     private final List<String> failureDisplayLines = new ArrayList<String>();
     private boolean showFailures;
     private int failureScroll;
@@ -327,6 +333,7 @@ public class GuiCookieImport extends Screen {
         showFailures = false;
         failureScroll = 0;
         failures.clear();
+        saveFailureCount = 0;
         failureDisplayLines.clear();
         statusLines.clear();
         statusLines.add(I18n.translate("ias.login.cookiesToMsaMsr"));
@@ -1012,6 +1019,7 @@ public class GuiCookieImport extends Screen {
         showFailures = false;
         failureScroll = 0;
         failures.clear();
+        saveFailureCount = 0;
         failureDisplayLines.clear();
         String raw;
         if (pasteMode) {
@@ -1545,6 +1553,7 @@ public class GuiCookieImport extends Screen {
         if (imported <= 0) {
             return;
         }
+        saveFailureCount++;
         failures.add(Formatting.RED + I18n.translate("ias.import.savefailed", imported));
     }
 
@@ -1766,7 +1775,8 @@ public class GuiCookieImport extends Screen {
                 drawCenteredString(textRenderer, line, width / 2, y, 0xFFFFFF);
                 y += 10;
             }
-            drawCenteredString(textRenderer, I18n.translate("ias.cookie.failures", failures.size()),
+            int failedImports = Math.max(0, failures.size() - saveFailureCount);
+            drawCenteredString(textRenderer, I18n.translate("ias.cookie.failures", failedImports),
                     width / 2, height / 2 - 28, 0xFF5555);
             int top = failureListTop();
             int bottom = failureListBottom();

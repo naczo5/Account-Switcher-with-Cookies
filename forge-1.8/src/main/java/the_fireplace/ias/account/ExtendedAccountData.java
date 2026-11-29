@@ -117,35 +117,40 @@ public class ExtendedAccountData extends AccountData {
 	public static boolean replaceOrAddCookieAccount(com.github.mrebhan.ingameaccountswitcher.tools.alt.AltDatabase db,
 			ExtendedAccountData fresh) {
 		java.util.ArrayList<com.github.mrebhan.ingameaccountswitcher.tools.alt.AccountData> alts = db.getAlts();
-		for (int i = 0; i < alts.size(); i++) {
-			com.github.mrebhan.ingameaccountswitcher.tools.alt.AccountData existing = alts.get(i);
-			if (!(existing instanceof ExtendedAccountData)) {
-				continue;
-			}
-			ExtendedAccountData ext = (ExtendedAccountData) existing;
-			boolean uuidMatch = fresh.cookieUuid != null && !fresh.cookieUuid.isEmpty()
-					&& fresh.cookieUuid.equals(ext.cookieUuid);
-			boolean aliasMatch = fresh.alias != null && !fresh.alias.isEmpty()
-					&& fresh.alias.equalsIgnoreCase(ext.alias);
-			if (uuidMatch || aliasMatch) {
-				fresh.useCount = Math.max(fresh.useCount, ext.useCount);
-				if (ext.lastused != null) {
-					fresh.lastused = ext.lastused;
+		// The merge in Config.save() can run on a worker thread, so the scan and the
+		// write it indexes share one critical section with that merge: an entry
+		// appended between the lookup and the replace would shift the index.
+		synchronized (alts) {
+			for (int i = 0; i < alts.size(); i++) {
+				com.github.mrebhan.ingameaccountswitcher.tools.alt.AccountData existing = alts.get(i);
+				if (!(existing instanceof ExtendedAccountData)) {
+					continue;
 				}
-				// A Minecraft access-token import carries no refresh token. Replacing the
-				// entry wholesale would drop the stored one, and the account would stop
-				// working as soon as that access token expires.
-				boolean sameProfile = uuidMatch || !fresh.hasUuid() || !ext.hasUuid();
-				if (sameProfile && !hasRefreshToken(fresh.cookieRefresh) && hasRefreshToken(ext.cookieRefresh)) {
-					fresh.cookieRefresh = ext.cookieRefresh;
+				ExtendedAccountData ext = (ExtendedAccountData) existing;
+				boolean uuidMatch = fresh.cookieUuid != null && !fresh.cookieUuid.isEmpty()
+						&& fresh.cookieUuid.equals(ext.cookieUuid);
+				boolean aliasMatch = fresh.alias != null && !fresh.alias.isEmpty()
+						&& fresh.alias.equalsIgnoreCase(ext.alias);
+				if (uuidMatch || aliasMatch) {
+					fresh.useCount = Math.max(fresh.useCount, ext.useCount);
+					if (ext.lastused != null) {
+						fresh.lastused = ext.lastused;
+					}
+					// A Minecraft access-token import carries no refresh token. Replacing the
+					// entry wholesale would drop the stored one, and the account would stop
+					// working as soon as that access token expires.
+					boolean sameProfile = uuidMatch || !fresh.hasUuid() || !ext.hasUuid();
+					if (sameProfile && !hasRefreshToken(fresh.cookieRefresh) && hasRefreshToken(ext.cookieRefresh)) {
+						fresh.cookieRefresh = ext.cookieRefresh;
+					}
+					alts.set(i, fresh);
+					return true;
 				}
-				alts.set(i, fresh);
-				return true;
 			}
+			alts.remove(fresh);
+			alts.add(fresh);
+			return false;
 		}
-		alts.remove(fresh);
-		alts.add(fresh);
-		return false;
 	}
 
 	@Override

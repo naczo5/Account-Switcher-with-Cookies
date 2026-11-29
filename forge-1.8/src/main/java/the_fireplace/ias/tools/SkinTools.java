@@ -10,6 +10,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.net.URL;
+import java.util.ArrayList;
 /**
  * Tools that have to do with Skins
  * @author The_Fireplace
@@ -193,7 +194,15 @@ public class SkinTools {
 				if(!cachedir.exists())
 					if(!cachedir.mkdirs())
 						System.out.println("Skin cache directory creation failed.");
-				for(AccountData data : AltDatabase.getInstance().getAlts()){
+				// The merge in Config.save() can run on a worker thread, so the live list
+				// is copied under that merge's lock. The downloads below must not hold it:
+				// one slow request would stall every append for its timeout.
+				ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
+				ArrayList<AccountData> toCache;
+				synchronized (alts) {
+					toCache = new ArrayList<AccountData>(alts);
+				}
+				for(AccountData data : toCache){
 					File file = new File(cachedir, data.alias+".png");
 					try{
 						java.net.URLConnection conn = new URL(String.format("https://minotar.net/skin/%s.png", data.alias)).openConnection();
