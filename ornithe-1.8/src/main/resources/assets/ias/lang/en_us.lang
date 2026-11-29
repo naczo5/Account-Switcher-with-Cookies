@@ -82,6 +82,7 @@ ias.cookie.multi.progress=Importing cookie file %s/%s...
 ias.cookie.multi.done=%s/%s imported, %s failed, %s duplicate.
 ias.cookie.multi.done.skipped=%s/%s imported, %s failed, %s duplicate, %s skipped.
 ias.cookie.failures=Failed imports (%s):
+ias.import.savefailed=%s account(s) were imported but could not be saved to disk. Free up space or check the drive is writable, then retry.
 ias.cookie.batch.progress=Account %s/%s · %s elapsed · %s
 ias.cookie.batch.onAccount=%s on this account
 ias.cookie.batch.startingIn=starting in %s

@@ -584,14 +584,18 @@ public class GuiAccountSelector extends GuiScreen {
 		}
 		ExtendedAccountData selected = queriedaccounts.get(selectedAccountIndex);
 		ArrayList<AccountData> alts = getAccountList();
-		for (AccountData alt : alts) {
-			if (alt == selected) {
-				return selected;
+		// The merge in Config.save() can run on a worker thread; hold that merge's
+		// lock across both passes so the list cannot change mid-iteration.
+		synchronized (alts) {
+			for (AccountData alt : alts) {
+				if (alt == selected) {
+					return selected;
+				}
 			}
-		}
-		for (AccountData alt : alts) {
-			if (alt instanceof ExtendedAccountData && selected.equals(alt)) {
-				return (ExtendedAccountData) alt;
+			for (AccountData alt : alts) {
+				if (alt instanceof ExtendedAccountData && selected.equals(alt)) {
+					return (ExtendedAccountData) alt;
+				}
 			}
 		}
 		return null;

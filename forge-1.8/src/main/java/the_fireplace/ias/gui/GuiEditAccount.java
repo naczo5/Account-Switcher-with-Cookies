@@ -45,13 +45,21 @@ class GuiEditAccount extends AbstractAccountGui {
 		updated.cookieUuid = data.cookieUuid;
 		updated.cookieAccess = data.cookieAccess;
 		updated.cookieRefresh = data.cookieRefresh;
-		int index = resolveDbIndex();
-		if (index >= 0) {
-			AltDatabase.getInstance().getAlts().set(index, updated);
-		} else {
-			// The edited entry is gone; keep the edit instead of overwriting whatever
-			// account now sits at the row index the selector was showing.
-			AltDatabase.getInstance().getAlts().add(updated);
+		// The lookup and the write it indexes are one critical section: a merge
+		// appending between them would leave the index stale. The list is passed
+		// in so the locked section never calls into Config (AltDatabase's
+		// fallback can take Config's monitors, which the merge holds in the
+		// opposite order).
+		ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
+		synchronized (alts) {
+			int index = resolveDbIndex(alts);
+			if (index >= 0) {
+				alts.set(index, updated);
+			} else {
+				// The edited entry is gone; keep the edit instead of overwriting whatever
+				// account now sits at the row index the selector was showing.
+				alts.add(updated);
+			}
 		}
 	}
 
@@ -62,16 +70,20 @@ class GuiEditAccount extends AbstractAccountGui {
 	 * equality is the fallback for entries the selector rewrote while converting
 	 * legacy account data.
 	 */
-	private int resolveDbIndex() {
-		ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
-		for (int i = 0; i < alts.size(); i++) {
-			if (alts.get(i) == data) {
-				return i;
+	private int resolveDbIndex(ArrayList<AccountData> alts) {
+		// The merge in Config.save() can run on a worker thread; hold that merge's
+		// lock across both passes so the list cannot change mid-iteration. The
+		// caller passes the already-locked list in.
+		synchronized (alts) {
+			for (int i = 0; i < alts.size(); i++) {
+				if (alts.get(i) == data) {
+					return i;
+				}
 			}
-		}
-		for (int i = 0; i < alts.size(); i++) {
-			if (data.equals(alts.get(i))) {
-				return i;
+			for (int i = 0; i < alts.size(); i++) {
+				if (data.equals(alts.get(i))) {
+					return i;
+				}
 			}
 		}
 		return -1;

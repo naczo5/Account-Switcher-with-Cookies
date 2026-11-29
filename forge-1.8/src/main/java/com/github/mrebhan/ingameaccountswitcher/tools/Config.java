@@ -248,21 +248,41 @@ public class Config implements Serializable {
 		if (f.exists()) {
 			try {
 				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(f));
-				instance = (Config) stream.readObject();
-				stream.close();
-			} catch (IOException e) {
+				try {
+					instance = (Config) stream.readObject();
+				} finally {
+					// Closed before the recovery below, or the file cannot be renamed on Windows.
+					stream.close();
+				}
+			} catch (IOException | ClassNotFoundException e) {
 				e.printStackTrace();
 				instance = new Config();
-				f.delete();
-			} catch (ClassNotFoundException e) {
-				e.printStackTrace();
-				instance = new Config();
-				f.delete();
+				preserveUnreadable(f);
 			}
 		}
 		if (instance == null)
 			instance = new Config();
 		knownDiskStamp = f.isFile() ? stamp : null;
+	}
+
+	/**
+	 * Keeps a database this process cannot deserialize, so the accounts in it
+	 * survive for a manual recovery. The file is renamed out of the way of
+	 * {@link #configFile()}, which leaves the path free for the next save and
+	 * keeps the unreadable content untouched next to it. When the rename fails
+	 * the file is left where it is: still recoverable, and never deleted.
+	 */
+	private static void preserveUnreadable(File file) {
+		File backup = new File(file.getPath() + ".bak");
+		// renameTo refuses to replace on Windows; clear a stale backup so a
+		// repeat corruption still gets moved aside (keeping the newest unreadable copy).
+		if (backup.exists() && !backup.delete())
+			backup = null;
+		if (backup != null && file.renameTo(backup)) {
+			System.err.println("IAS: Could not read " + file + ", kept it as " + backup);
+			return;
+		}
+		System.err.println("IAS: Could not read " + file + " and could not move it aside, leaving it in place");
 	}
 
 	/**

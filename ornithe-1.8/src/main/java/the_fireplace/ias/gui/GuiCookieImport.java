@@ -520,8 +520,11 @@ public class GuiCookieImport extends Screen {
                         }
                     }
                     batchDuplicate = dup;
+                    int recordFailures = failures.size();
                     CookieAuth.MinecraftProfile last = done.isEmpty() ? null : done.get(done.size() - 1);
-                    Config.save();
+                    if (!Config.save()) {
+                        reportSaveFailure(done.size());
+                    }
                     if (last != null) {
                         applyImportedSession(last);
                     }
@@ -532,7 +535,7 @@ public class GuiCookieImport extends Screen {
                         return;
                     }
                     statusLines.clear();
-                    int reportFailed = failures.size();
+                    int reportFailed = recordFailures;
                     String key = skippedCount > 0 ? "ias.cookie.multi.done.skipped" : "ias.cookie.multi.done";
                     statusLines.add(I18n.translate(key, done.size(), done.size() + reportFailed, reportFailed, dup, skippedCount));
                     importing = false;
@@ -585,6 +588,16 @@ public class GuiCookieImport extends Screen {
     private static final class ImportSkippedException extends Exception {
         private ImportSkippedException() {
             super("Import skipped by user.", null, false, false);
+        }
+    }
+
+    /**
+     * Signals that a file's rate-limit retries were already spent inside the token
+     * loop, so the multi-file loop must not retry the whole file a second time.
+     */
+    private static final class RetryBudgetSpentException extends Exception {
+        private RetryBudgetSpentException(Throwable cause) {
+            super(cause == null ? "Rate-limit retries already spent." : cause.getMessage(), cause);
         }
     }
 
@@ -1106,11 +1119,14 @@ public class GuiCookieImport extends Screen {
                                         dup++;
                                     }
                                 }
+                                int recordFailures = failures.size();
                                 CookieAuth.MinecraftProfile last = profiles.get(profiles.size() - 1);
                                 applyImportedSession(last);
-                                Config.save();
+                                if (!Config.save()) {
+                                    reportSaveFailure(profiles.size());
+                                }
                                 if (profiles.size() > 1 || !failures.isEmpty()) {
-                                    int failedRecords = failures.size();
+                                    int failedRecords = recordFailures;
                                     statusLines.clear();
                                     statusLines.add(I18n.translate("ias.cookie.multi.done",
                                             profiles.size(), profiles.size() + failedRecords, failedRecords, dup));
@@ -1277,6 +1293,12 @@ public class GuiCookieImport extends Screen {
                                 skippedJob = true;
                                 break;
                             }
+                            if (t instanceof RetryBudgetSpentException) {
+                                // The token loop already retried this file up to twice, so a
+                                // file-level retry would only stall every later file.
+                                lastError = t;
+                                break;
+                            }
                             if (isRateLimited(t) && rateLimitRetries < 2) {
                                 rateLimitRetries++;
                                 postStatus(I18n.translate("ias.error.rateLimited"));
@@ -1356,8 +1378,11 @@ public class GuiCookieImport extends Screen {
                                 }
                             }
                             batchDuplicate = dup;
+                            int recordFailures = failures.size();
                             CookieAuth.MinecraftProfile last = done.isEmpty() ? null : done.get(done.size() - 1);
-                            Config.save();
+                            if (!Config.save()) {
+                                reportSaveFailure(done.size());
+                            }
                             if (last != null && failedCount == 0 && done.size() == 1 && failures.isEmpty() && skippedCount == 0) {
                                 importing = false;
                                 resetBatch();
@@ -1369,7 +1394,7 @@ public class GuiCookieImport extends Screen {
                                 applyImportedSession(last);
                             }
                             statusLines.clear();
-                            int reportFailed = failures.size();
+                            int reportFailed = recordFailures;
                             String key = skippedCount > 0 ? "ias.cookie.multi.done.skipped" : "ias.cookie.multi.done";
                             statusLines.add(I18n.translate(key, done.size(), done.size() + reportFailed, reportFailed, dup, skippedCount));
                             importing = false;
@@ -1466,7 +1491,15 @@ public class GuiCookieImport extends Screen {
                     // failing the file on the first response. The helper rethrows for a
                     // one-token list, so single-record failures surface as before.
                     List<CookieAuth.MinecraftProfile> out = new ArrayList<CookieAuth.MinecraftProfile>();
-                    importTokensWithDelay(tokens, out);
+                    try {
+                        importTokensWithDelay(tokens, out);
+                    } catch (ImportSkippedException skippedFile) {
+                        throw skippedFile;
+                    } catch (Exception tokenFailed) {
+                        // The helper already spent this file's rate-limit retries, so the
+                        // multi-file loop must treat the file as final instead of retrying.
+                        throw new RetryBudgetSpentException(tokenFailed);
+                    }
                     if (out.isEmpty()) {
                         if (cookieFailed instanceof Exception) {
                             throw (Exception) cookieFailed;
@@ -1501,6 +1534,18 @@ public class GuiCookieImport extends Screen {
         ExtendedAccountData data = ExtendedAccountData.cookieSession(profile.name, profile.token, profile.uuid, profile.refreshToken);
         data.premium = EnumBool.TRUE;
         return ExtendedAccountData.replaceOrAddCookieAccount(AltDatabase.getInstance(), data);
+    }
+
+    /**
+     * A config write can fail on a read-only or full drive. The accounts stay in
+     * memory, so the screen must report the failure instead of closing on a
+     * success that is lost on restart.
+     */
+    private void reportSaveFailure(int imported) {
+        if (imported <= 0) {
+            return;
+        }
+        failures.add(Formatting.RED + I18n.translate("ias.import.savefailed", imported));
     }
 
     /**
