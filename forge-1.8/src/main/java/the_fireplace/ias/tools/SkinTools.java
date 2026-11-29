@@ -19,9 +19,19 @@ public class SkinTools {
 	public static final File cachedir = new File(Minecraft.getMinecraft().mcDataDir, "cachedImages/skins/");
 	private static final File skinOut = new File(cachedir, "temp.png");
 	private static SkinRender skinRenderer;
+	/** Timestamp of the preview file the live renderer was created for. */
 	private static long lastSkinModified = -1;
+	/** Bumped on every rebuild of the preview file; the download thread writes it. */
+	private static volatile long skinBuilds;
+	/** Value of {@link #skinBuilds} the live renderer was created for. */
+	private static long renderedSkinBuild = -1;
 
-	public static void buildSkin(String name){
+	/**
+	 * Renders the cached skin of {@code name} into the preview file. Synchronized
+	 * because the skin download thread and the selector both rebuild the same
+	 * file, and a lost {@link #skinBuilds} increment would skip a reload.
+	 */
+	public static synchronized void buildSkin(String name){
 		BufferedImage skin;
 		try{
 			File file = new File(cachedir, name + ".png");
@@ -97,7 +107,10 @@ public class SkinTools {
 		}
 		try{
 			ImageIO.write(drawing, "png", skinOut);
-			lastSkinModified = skinOut.lastModified();
+			// The reload bookkeeping lives in javDrawSkin: bumping the timestamp here
+			// made the renderer look up to date before it ever read the new image, so
+			// the selector kept drawing the previously selected account's skin.
+			skinBuilds++;
 		}catch(IOException e){
 			e.printStackTrace();
 		}
@@ -154,7 +167,11 @@ public class SkinTools {
 		if(!skinOut.exists())
 			return;
 		long modified = skinOut.lastModified();
-		if (skinRenderer == null || modified != lastSkinModified) {
+		// A rebuild does not always change the timestamp: writes within the same
+		// millisecond keep the old value, so the build counter decides as well.
+		// Both markers are updated only here, when the texture is really reloaded.
+		long builds = skinBuilds;
+		if (skinRenderer == null || modified != lastSkinModified || builds != renderedSkinBuild) {
 			if (skinRenderer != null) {
 				try {
 					skinRenderer.delete();
@@ -163,6 +180,7 @@ public class SkinTools {
 			}
 			skinRenderer = new SkinRender(Minecraft.getMinecraft().getTextureManager(), skinOut);
 			lastSkinModified = modified;
+			renderedSkinBuild = builds;
 		}
 		skinRenderer.drawImage(x,y,width,height);
 	}

@@ -68,6 +68,27 @@ public class ExtendedAccountData extends AccountData {
 		return cookieRefresh == null || cookieRefresh.isEmpty() ? "" : EncryptionTools.decode(cookieRefresh);
 	}
 
+	/**
+	 * True when {@code encoded} decrypts to a non-empty refresh token. An access
+	 * token import stores the encryption of "" rather than an empty string, so the
+	 * stored value has to be decoded before it can be treated as absent.
+	 */
+	private static boolean hasRefreshToken(String encoded) {
+		if (encoded == null || encoded.isEmpty()) {
+			return false;
+		}
+		try {
+			String decoded = EncryptionTools.decode(encoded);
+			return decoded != null && !decoded.isEmpty();
+		} catch (RuntimeException e) {
+			return false;
+		}
+	}
+
+	private boolean hasUuid() {
+		return cookieUuid != null && !cookieUuid.isEmpty();
+	}
+
 	public void updateCookieTokens(String accessToken, String refreshToken, String uuid, String name) {
 		cookieSession = true;
 		cookieUuid = uuid;
@@ -88,6 +109,8 @@ public class ExtendedAccountData extends AccountData {
 	 * Adds or replaces a cookie account, matching by UUID first, then alias.
 	 * The old {@code remove(newObject)} pattern never matched once tokens
 	 * rotated, creating a duplicate on every login.
+	 * An existing entry's refresh token is kept when the new account has none,
+	 * so re-importing a bare access token does not break the stored session.
 	 *
 	 * @return true if an existing entry was replaced (duplicate), false if added new.
 	 */
@@ -108,6 +131,13 @@ public class ExtendedAccountData extends AccountData {
 				fresh.useCount = Math.max(fresh.useCount, ext.useCount);
 				if (ext.lastused != null) {
 					fresh.lastused = ext.lastused;
+				}
+				// A Minecraft access-token import carries no refresh token. Replacing the
+				// entry wholesale would drop the stored one, and the account would stop
+				// working as soon as that access token expires.
+				boolean sameProfile = uuidMatch || !fresh.hasUuid() || !ext.hasUuid();
+				if (sameProfile && !hasRefreshToken(fresh.cookieRefresh) && hasRefreshToken(ext.cookieRefresh)) {
+					fresh.cookieRefresh = ext.cookieRefresh;
 				}
 				alts.set(i, fresh);
 				return true;

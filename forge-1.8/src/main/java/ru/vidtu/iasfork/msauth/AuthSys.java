@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.lwjgl.Sys;
 
@@ -26,18 +27,25 @@ public class AuthSys {
 	private static final Gson gson = new Gson();
 	private static volatile HttpServer srv;
 	private static final Object START_LOCK = new Object();
+	/** Invalidates in-flight auth threads; bumped by every start() and stop(). */
+	private static final AtomicLong SESSIONS = new AtomicLong();
 
 	public static Gson gson() {
 		return gson;
 	}
     public static void start(MSAuthScreen gui) {
+    	final long session = SESSIONS.incrementAndGet();
     	String done = "<html><body><h1>" + I18n.format("ias.msauth.canclosenow") + "</h1></body></html>";
     	new Thread(() -> {
-    		synchronized (START_LOCK) {
-     		try {
-     			if (srv != null) return;
-     			gui.setState("ias.msauth.waiting");
-     			if (!HttpTools.ping("http://minecraft.net")) throw new MicrosoftAuthException("No intenet connection");
+    		try {
+    			if (srv != null) return;
+    			gui.setState("ias.msauth.waiting");
+    			// Network I/O stays outside START_LOCK: closing the screen calls stop()
+    			// on the game thread, which must not wait for the connectivity probe.
+    			if (!HttpTools.ping("http://minecraft.net")) throw new MicrosoftAuthException("No intenet connection");
+    			if (!isActive(session)) return;
+    			synchronized (START_LOCK) {
+    				if (!isActive(session) || srv != null) return;
          		try {
          			srv = HttpServer.create(new InetSocketAddress(59125), 0);
          		} catch (java.net.BindException busy) {
@@ -76,6 +84,8 @@ public class AuthSys {
     				}
     			});
             	srv.start();
+    			}
+    			if (!isActive(session)) return;
             	Sys.openURL("https://login.live.com/oauth20_authorize.srf" +
                         "?client_id=54fd49e4-2103-4044-9603-2b028c814ec3" +
                         "&response_type=code" +
@@ -91,11 +101,11 @@ public class AuthSys {
 				}
         		stop();
         	}
-    		}
     	}, "Auth Thread").start();
     }
     
     public static void stop() {
+    	SESSIONS.incrementAndGet();
     	synchronized (START_LOCK) {
      	try {
      		if (srv != null) {
@@ -104,6 +114,10 @@ public class AuthSys {
      		}
      	} catch (Throwable t) {}
     	}
+    }
+
+    private static boolean isActive(long session) {
+        return SESSIONS.get() == session;
     }
 
     private static void accessTokenStep(String code, MSAuthScreen gui) throws Throwable {

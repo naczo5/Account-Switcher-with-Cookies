@@ -556,7 +556,39 @@ public class GuiAccountSelector extends GuiScreen {
 	 * Edits the current account's information
 	 */
 	private void edit(){
-		mc.displayGuiScreen(new GuiEditAccount(selectedAccountIndex));
+		// queriedaccounts is filtered by the search box, so selectedAccountIndex is a
+		// row in that list, not an index into AltDatabase. Resolve the stored instance
+		// and let GuiEditAccount look its database position up.
+		ExtendedAccountData selected = resolveSelectedAccount();
+		if (selected == null) {
+			loginfailed = new Throwable(I18n.format("ias.accounts.edit.missing"));
+			return;
+		}
+		mc.displayGuiScreen(new GuiEditAccount(selected));
+	}
+
+	/**
+	 * Returns the AltDatabase entry behind the selected row. Identity is checked
+	 * first; value equality is the fallback for entries the selector rewrote while
+	 * converting legacy account data.
+	 */
+	private ExtendedAccountData resolveSelectedAccount() {
+		if (selectedAccountIndex < 0 || selectedAccountIndex >= queriedaccounts.size()) {
+			return null;
+		}
+		ExtendedAccountData selected = queriedaccounts.get(selectedAccountIndex);
+		ArrayList<AccountData> alts = getAccountList();
+		for (AccountData alt : alts) {
+			if (alt == selected) {
+				return selected;
+			}
+		}
+		for (AccountData alt : alts) {
+			if (alt instanceof ExtendedAccountData && selected.equals(alt)) {
+				return (ExtendedAccountData) alt;
+			}
+		}
+		return null;
 	}
 
 	private void updateQueried(){

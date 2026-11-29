@@ -49,6 +49,7 @@ ias.hypixel.progress.continue=Continue
 ias.hypixel.progress.done=Check complete.
 ias.hypixel.progress.close=Close
 ias.accounts.copyRefreshToken.offline=Selected account does not have a refresh token.
+ias.accounts.edit.missing=The selected account is no longer in the account list.
 ias.copyToken.confirm=Press Ctrl+C again within 8s to copy a live session token for %s. Anyone with it can use the account.
 ias.copyRefreshToken.confirm=Press Ctrl+R again within 8s to copy the refresh token for %s. Anyone with it can keep accessing the account.
 ias.hypixel.unbanned=Hypixel: Not banned.

@@ -42,8 +42,10 @@ public class GuiHypixelCheck extends GuiScreen {
         directButton = new GuiButton(2, centerX + 2, centerY + 24, 98, 20, I18n.format("ias.accounts.checkHypixel.direct"));
         continueButton = new GuiButton(3, centerX - 100, centerY + 48, 98, 20, I18n.format("ias.hypixel.progress.continue"));
         cancelButton = new GuiButton(4, centerX + 2, centerY + 48, 98, 20, I18n.format("gui.cancel"));
-        continueButton.visible = false;
-        continueButton.enabled = false;
+        // A resize recreates the widgets while the worker keeps waiting for Continue,
+        // so restore the button from the pause state instead of always hiding it.
+        continueButton.visible = paused;
+        continueButton.enabled = paused;
         buttonList.add(safeButton);
         buttonList.add(directButton);
         buttonList.add(continueButton);
