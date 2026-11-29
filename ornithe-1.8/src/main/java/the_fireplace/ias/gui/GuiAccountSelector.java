@@ -89,7 +89,13 @@ public class GuiAccountSelector extends Screen {
 		}
 		accountsgui = new GuiAccountSelector.List(this.minecraft);
 		accountsgui.setScrollButtonIds(5, 6);
-		query = I18n.translate("ias.search");
+		// Bulk import returns to this same instance and edits can replace rows while
+		// the screen is hidden, so the rows are rebuilt from storage on every
+		// (re)open. An in-progress search text survives a resize or a child screen.
+		if (query == null) {
+			query = I18n.translate("ias.search");
+		}
+		updateQueried();
 		this.buttons.clear();
 		//Above Top Row
 		this.buttons.add(reloadskins = new ButtonWidget(8, this.width / 2 - 154 - 10, this.height - 76 - 8, 80, 20, I18n.translate("ias.reloadskins")));
@@ -622,9 +628,22 @@ public class GuiAccountSelector extends Screen {
 				}
 			}
 		}
+		// The rows above can be shorter or reordered from the previous list (narrowed
+		// filter, deleted accounts, bulk import replacing entries). Keep both cursor
+		// indices inside it so no reader picks a row that is gone; an empty list needs
+		// no clamp because every reader guards with isEmpty().
 		if(!queriedaccounts.isEmpty()){
 			while(selectedAccountIndex >= queriedaccounts.size()){
 				selectedAccountIndex--;
+			}
+			if(selectedAccountIndex < 0){
+				selectedAccountIndex = 0;
+			}
+			if(prevIndex >= queriedaccounts.size()){
+				prevIndex = queriedaccounts.size() - 1;
+			}
+			if(prevIndex < 0){
+				prevIndex = 0;
 			}
 		}
 	}
@@ -683,17 +702,22 @@ public class GuiAccountSelector extends Screen {
 		}
 	}
 	private ArrayList<ExtendedAccountData> convertData(){
-		ArrayList<AccountData> tmp = (ArrayList<AccountData>) AltDatabase.getInstance().getAlts().clone();
+		ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
 		ArrayList<ExtendedAccountData> converted = new ArrayList();
-		int index=0;
-		for(AccountData data : tmp){
-			if(data instanceof ExtendedAccountData){
-				converted.add((ExtendedAccountData) data);
-			}else{
-				converted.add(new ExtendedAccountData(EncryptionTools.decode(data.user), EncryptionTools.decode(data.pass), data.alias));
-				AltDatabase.getInstance().getAlts().set(index, new ExtendedAccountData(EncryptionTools.decode(data.user), EncryptionTools.decode(data.pass), data.alias));
+		// The merge in Config.save() can run on a worker thread; pair this clone
+		// with that merge's lock so the list cannot change mid-iteration.
+		synchronized (alts) {
+			ArrayList<AccountData> tmp = (ArrayList<AccountData>) alts.clone();
+			int index = 0;
+			for (AccountData data : tmp) {
+				if (data instanceof ExtendedAccountData) {
+					converted.add((ExtendedAccountData) data);
+				} else {
+					converted.add(new ExtendedAccountData(EncryptionTools.decode(data.user), EncryptionTools.decode(data.pass), data.alias));
+					alts.set(index, new ExtendedAccountData(EncryptionTools.decode(data.user), EncryptionTools.decode(data.pass), data.alias));
+				}
+				index++;
 			}
-			index++;
 		}
 		return converted;
 	}
@@ -701,10 +725,14 @@ public class GuiAccountSelector extends Screen {
 		return AltDatabase.getInstance().getAlts();
 	}
 	private ExtendedAccountData getCurrentAsEditable(){
-		for(AccountData dat : getAccountList()){
-			if(dat instanceof ExtendedAccountData){
-				if(dat.equals(queriedaccounts.get(selectedAccountIndex))){
-					return (ExtendedAccountData) dat;
+		ArrayList<AccountData> alts = getAccountList();
+		ExtendedAccountData current = queriedaccounts.get(selectedAccountIndex);
+		synchronized (alts) {
+			for (AccountData dat : alts) {
+				if (dat instanceof ExtendedAccountData) {
+					if (dat.equals(current)) {
+						return (ExtendedAccountData) dat;
+					}
 				}
 			}
 		}

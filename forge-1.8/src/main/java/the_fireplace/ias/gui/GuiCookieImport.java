@@ -1460,11 +1460,10 @@ public class GuiCookieImport extends GuiScreen {
                         }
                         throw new Exception(cookieFailed);
                     }
-                    if (tokens.size() == 1) {
-                        List<CookieAuth.MinecraftProfile> single = new ArrayList<CookieAuth.MinecraftProfile>(1);
-                        single.add(ru.vidtu.iasfork.cookie.TokenImporter.importSingleToken(tokens.get(0)));
-                        return single;
-                    }
+                    // Bare tokens (a one-token file included) go through the delayed
+                    // helper as a one-element list, so an HTTP 429 is retried instead of
+                    // failing the file on the first response. The helper rethrows for a
+                    // one-token list, so single-record failures surface as before.
                     List<CookieAuth.MinecraftProfile> out = new ArrayList<CookieAuth.MinecraftProfile>();
                     importTokensWithDelay(tokens, out);
                     if (out.isEmpty()) {
