@@ -73,6 +73,8 @@ public class GuiCookieImport extends Screen {
     private volatile boolean skipRequested;
     private volatile long lastSkipNanos;
     private volatile Thread importThread;
+    /** Bumped on every Browse request and on close, so late picker results are dropped. */
+    private volatile int browseRequest;
 
     // Written by import worker threads, read by the render thread.
     private final List<String> failures = new CopyOnWriteArrayList<String>();
@@ -146,6 +148,8 @@ public class GuiCookieImport extends Screen {
     public void removed() {
         Keyboard.enableRepeatEvents(false);
         closed = true;
+        // Any picker still running belongs to the screen instance we just left.
+        browseRequest++;
         Thread worker = importThread;
         if (worker != null) {
             worker.interrupt();
@@ -193,17 +197,21 @@ public class GuiCookieImport extends Screen {
 
     private void browseCookieFile() {
         final String start = pathInput != null ? pathInput.getText().trim() : savedPath.trim();
+        final int request = ++browseRequest;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    List<String> paths = CookieFileDialogs.pickFiles(I18n.translate("ias.cookie.browse"), start);
-                    if (paths.isEmpty() || closed) {
+                    final List<String> paths = CookieFileDialogs.pickFiles(I18n.translate("ias.cookie.browse"), start);
+                    if (paths.isEmpty()) {
                         return;
                     }
                     Minecraft.getInstance().executeTask(new Runnable() {
                         @Override
                         public void run() {
+                            if (!acceptBrowseResult(request)) {
+                                return;
+                            }
                             applySelectedFiles(paths);
                         }
                     });
@@ -211,7 +219,7 @@ public class GuiCookieImport extends Screen {
                     Minecraft.getInstance().executeTask(new Runnable() {
                         @Override
                         public void run() {
-                            if (closed) {
+                            if (!acceptBrowseResult(request)) {
                                 return;
                             }
                             openInGameBrowser(start);
@@ -220,6 +228,16 @@ public class GuiCookieImport extends Screen {
                 }
             }
         }, "IAS/CookieBrowse").start();
+    }
+
+    /**
+     * A picker result is only usable while it is the newest request, the screen is
+     * open and no import has started. A late failure must never open the in-game
+     * browser over a running import, and a late success must never overwrite the
+     * file list of an import that already began.
+     */
+    private boolean acceptBrowseResult(int request) {
+        return request == browseRequest && !closed && !importing;
     }
 
     private void openInGameBrowser(String start) {
@@ -232,7 +250,7 @@ public class GuiCookieImport extends Screen {
     }
 
     private void applySelectedFiles(List<String> paths) {
-        if (paths == null || paths.isEmpty() || closed) {
+        if (paths == null || paths.isEmpty() || closed || importing) {
             return;
         }
         selectedFiles.clear();
@@ -349,6 +367,7 @@ public class GuiCookieImport extends Screen {
                     failImport(t);
                 } finally {
                     importThread = null;
+                    releaseImport();
                 }
             }
         }, "IAS/LocaltsImport").start();
@@ -504,7 +523,7 @@ public class GuiCookieImport extends Screen {
                     CookieAuth.MinecraftProfile last = done.isEmpty() ? null : done.get(done.size() - 1);
                     Config.save();
                     if (last != null) {
-                        MR.setSession(new Session(last.name, last.uuid, last.token, "mojang"));
+                        applyImportedSession(last);
                     }
                     if (last != null && failures.isEmpty() && done.size() == 1 && skippedCount == 0) {
                         importing = false;
@@ -683,6 +702,40 @@ public class GuiCookieImport extends Screen {
         batchUser = "";
         skipRequested = false;
         importThread = null;
+    }
+
+    /**
+     * Hands the import state back to the game thread when a worker exits, whatever
+     * path it exited on. A skipped, timed-out, failed or closed import must not
+     * leave {@link #importing} true, or the screen reopens as a progress page with
+     * no worker behind it.
+     */
+    private void releaseImport() {
+        try {
+            Minecraft.getInstance().executeTask(new Runnable() {
+                @Override
+                public void run() {
+                    finishWorker();
+                }
+            });
+        } catch (Throwable ignored) {
+            // Shutting down: nothing will render this screen again.
+            importing = false;
+            resetBatch();
+        }
+    }
+
+    private void finishWorker() {
+        if (importThread != null) {
+            // A newer worker already owns the screen state.
+            return;
+        }
+        boolean wasImporting = importing;
+        importing = false;
+        resetBatch();
+        if (wasImporting && !closed) {
+            init();
+        }
     }
 
     private static Path importPath(String source) {
@@ -1003,24 +1056,12 @@ public class GuiCookieImport extends Screen {
                     }
                     final List<CookieAuth.MinecraftProfile> profiles = new ArrayList<CookieAuth.MinecraftProfile>();
                     if (fromPath) {
-                        try {
-                            Path file = importPath(source);
-                            if (!Files.isRegularFile(file)) {
-                                throw new CookieAuthException("Not a regular file: " + file, "ias.error.cookie.file");
-                            }
-                            CookieParser.ParsedCookies cookies = CookieParser.fromPath(source);
-                            if (closed) {
-                                return;
-                            }
-                            profiles.add(CookieAuth.authenticate(cookies));
-                        } catch (Throwable cookieFailed) {
-                            // Fall back to bare-token file (modern TokenImporter parity).
-                            List<String> tokens = readTokenFileFallback(source);
-                            if (tokens.isEmpty()) {
-                                throw cookieFailed;
-                            }
-                            importTokensWithDelay(tokens, profiles);
+                        if (files.isEmpty()) {
+                            throw new CookieAuthException("No cookie file selected.", "ias.error.cookie.file");
                         }
+                        // importOneFile splits multi-record dumps, so a single file imports
+                        // every account instead of being read as one overwriting cookie jar.
+                        profiles.addAll(importOneFile(files.get(0)));
                     } else {
                         boolean cookieOk = false;
                         try {
@@ -1066,12 +1107,16 @@ public class GuiCookieImport extends Screen {
                                     }
                                 }
                                 CookieAuth.MinecraftProfile last = profiles.get(profiles.size() - 1);
-                                MR.setSession(new Session(last.name, last.uuid, last.token, "mojang"));
+                                applyImportedSession(last);
                                 Config.save();
-                                if (profiles.size() > 1) {
+                                if (profiles.size() > 1 || !failures.isEmpty()) {
+                                    int failedRecords = failures.size();
                                     statusLines.clear();
-                                    statusLines.add(I18n.translate("ias.cookie.multi.done", profiles.size(), profiles.size(), 0, dup));
+                                    statusLines.add(I18n.translate("ias.cookie.multi.done",
+                                            profiles.size(), profiles.size() + failedRecords, failedRecords, dup));
                                     importing = false;
+                                    showFailures = !failures.isEmpty();
+                                    failureScroll = 0;
                                     resetBatch();
                                     init();
                                 } else {
@@ -1102,6 +1147,7 @@ public class GuiCookieImport extends Screen {
                     }
                 } finally {
                     importThread = null;
+                    releaseImport();
                 }
             }
 
@@ -1172,7 +1218,7 @@ public class GuiCookieImport extends Screen {
                         return new ArrayList<String>();
                     }
                     byte[] bytes = Files.readAllBytes(file);
-                    String text = new String(bytes, StandardCharsets.UTF_8);
+                    String text = CookieParser.decodeBytes(bytes);
                     setBatchInfo(text);
                     return ru.vidtu.iasfork.cookie.TokenImporter.extractValues(text);
                 } catch (Throwable ignored) {
@@ -1315,12 +1361,12 @@ public class GuiCookieImport extends Screen {
                             if (last != null && failedCount == 0 && done.size() == 1 && failures.isEmpty() && skippedCount == 0) {
                                 importing = false;
                                 resetBatch();
-                                MR.setSession(new Session(last.name, last.uuid, last.token, "mojang"));
+                                applyImportedSession(last);
                                 minecraft.openScreen(returnToAccountListOnSuccess ? new GuiAccountSelector() : parent);
                                 return;
                             }
                             if (last != null) {
-                                MR.setSession(new Session(last.name, last.uuid, last.token, "mojang"));
+                                applyImportedSession(last);
                             }
                             statusLines.clear();
                             int reportFailed = failures.size();
@@ -1347,7 +1393,8 @@ public class GuiCookieImport extends Screen {
                     if (!Files.isRegularFile(file)) {
                         throw new CookieAuthException("Not a regular file: " + file, "ias.error.cookie.file");
                     }
-                    String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+                    byte[] bytes = Files.readAllBytes(file);
+                    String text = CookieParser.decodeBytes(bytes);
                     setBatchInfo(text);
                     List<String> records = CookieParser.splitRecords(text);
                     if (records.size() > 1) {
@@ -1457,6 +1504,22 @@ public class GuiCookieImport extends Screen {
         return ExtendedAccountData.replaceOrAddCookieAccount(AltDatabase.getInstance(), data);
     }
 
+    /**
+     * Applies an imported profile as the active session. While a world is loaded the
+     * session is left alone: the account is already stored, and swapping it under a
+     * live connection breaks the running game.
+     */
+    private void applyImportedSession(CookieAuth.MinecraftProfile profile) {
+        if (profile == null) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.player != null) {
+            return;
+        }
+        MR.setSession(new Session(profile.name, profile.uuid, profile.token, "mojang"));
+    }
+
     private static boolean isRateLimited(Throwable t) {
         while (t != null) {
             String m = t.getMessage();
@@ -1467,14 +1530,6 @@ public class GuiCookieImport extends Screen {
             t = t.getCause();
         }
         return false;
-    }
-
-    private void saveAndLogin(CookieAuth.MinecraftProfile profile) throws Exception {
-        ExtendedAccountData data = ExtendedAccountData.cookieSession(profile.name, profile.token, profile.uuid, profile.refreshToken);
-        data.premium = EnumBool.TRUE;
-        ExtendedAccountData.replaceOrAddCookieAccount(AltDatabase.getInstance(), data);
-        Config.save();
-        MR.setSession(new Session(profile.name, profile.uuid, profile.token, "mojang"));
     }
 
     private String resolvePasteSource() {

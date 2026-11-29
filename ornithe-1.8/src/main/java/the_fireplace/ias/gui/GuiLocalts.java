@@ -46,6 +46,11 @@ public class GuiLocalts extends Screen {
     private final List<String> packagedAccounts = new ArrayList<String>();
     private int packagedOrdersCount;
 
+    // Delivered accounts that arrived while this screen was closed or a world was
+    // loaded. Static so a later GuiLocalts can still import them from the menu.
+    // Only touched from the client thread.
+    private static final List<String> deferredDeliveries = new ArrayList<String>();
+
     // Buying mode state
     private final List<LocaltsProduct> products = new ArrayList<LocaltsProduct>();
     private int selectedProductIndex = 0;
@@ -112,9 +117,10 @@ public class GuiLocalts extends Screen {
             this.buttons.add(buyAltsBtn);
 
             // Import Accounts button
-            String importLabel = I18n.translate("ias.localts.importAccounts", this.packagedAccounts.size());
+            int importableCount = importableAccounts().size();
+            String importLabel = I18n.translate("ias.localts.importAccounts", importableCount);
             ButtonWidget importBtn = new ButtonWidget(11, centerX - btnW / 2, centerY, btnW, 20, importLabel);
-            importBtn.active = !this.packagedAccounts.isEmpty() && !this.loading && !this.importing;
+            importBtn.active = importableCount > 0 && !this.loading && !this.importing;
             this.buttons.add(importBtn);
 
             // Row with Refresh, Store, Key
@@ -478,10 +484,21 @@ public class GuiLocalts extends Screen {
                             if (finalMe != null) {
                                 user = finalMe;
                             }
-                            // Credits are already spent. Open the importer even if this screen closed.
+                            // Credits are already spent, so never drop the delivery: hand it to the
+                            // importer when this screen can legally replace itself, otherwise keep it
+                            // for the Localts menu instead of opening a screen over a loaded world.
                             if (!rawAccounts.isEmpty()) {
                                 buyingMode = false;
-                                openPayloadImport(rawAccounts);
+                                if (canOpenImporter()) {
+                                    openPayloadImport(rawAccounts);
+                                    return;
+                                }
+                                deferredDeliveries.addAll(rawAccounts);
+                                System.err.println("IAS: Localts delivered " + rawAccounts.size()
+                                        + " account(s) outside the store screen; use Import Accounts in the Localts menu.");
+                                if (!closed) {
+                                    init();
+                                }
                                 return;
                             }
                             if (closed) {
@@ -524,8 +541,36 @@ public class GuiLocalts extends Screen {
     }
 
     private void importPackagedAccounts() {
-        if (this.packagedAccounts.isEmpty() || this.importing || this.purchasing) return;
-        openPayloadImport(this.packagedAccounts);
+        List<String> payloads = importableAccounts();
+        if (payloads.isEmpty() || this.importing || this.purchasing) return;
+        openPayloadImport(payloads);
+        // The importer owns these payloads now; offering them again would re-import
+        // the same accounts for the rest of the session.
+        deferredDeliveries.removeAll(payloads);
+    }
+
+    /**
+     * Payloads the store menu can hand to the importer: accounts packaged by the
+     * server plus deliveries that arrived while the player was elsewhere.
+     *
+     * @return Combined payloads without duplicates
+     */
+    private List<String> importableAccounts() {
+        List<String> combined = new ArrayList<String>(this.packagedAccounts);
+        for (String payload : deferredDeliveries) {
+            if (!combined.contains(payload)) {
+                combined.add(payload);
+            }
+        }
+        return combined;
+    }
+
+    /**
+     * @return true when this screen may hand a delivery to the importer
+     */
+    private boolean canOpenImporter() {
+        Minecraft mc = Minecraft.getInstance();
+        return !this.closed && mc.screen == this && mc.player == null;
     }
 
     /**

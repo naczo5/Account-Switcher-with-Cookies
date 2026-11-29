@@ -24,9 +24,20 @@ public final class EncryptionTools {
 	 */
 	private static final Base64.Encoder enc = Base64.getMimeEncoder();
 	private static final Base64.Decoder dec = Base64.getMimeDecoder();
-	private static MessageDigest sha512 = getSha512Hasher();
-	private static KeyGenerator keyGen = getAESGenerator();
-	private static String secretSalt = "${secretSalt}";
+	/**
+	 * Neither {@link MessageDigest} nor {@link KeyGenerator} is thread-safe, and
+	 * the GUI thread decrypts an account while a background worker encrypts
+	 * refreshed credentials. A shared instance can therefore derive the wrong AES
+	 * key, so every thread gets its own digest and every key generation uses a
+	 * fresh generator.
+	 */
+	private static final ThreadLocal<MessageDigest> sha512 = new ThreadLocal<MessageDigest>() {
+		@Override
+		protected MessageDigest initialValue() {
+			return getSha512Hasher();
+		}
+	};
+	private static final String secretSalt = "${secretSalt}";
 
 	public static String decodeOld(String text) {
 		try {
@@ -67,6 +78,7 @@ public final class EncryptionTools {
 	}
 
 	public static String generatePassword() {
+		KeyGenerator keyGen = getAESGenerator();
 		keyGen.init(256);
 		return enc.encodeToString(keyGen.generateKey().getEncoded());
 	}
@@ -90,7 +102,7 @@ public final class EncryptionTools {
 	private static SecretKeySpec getSecretKey() {
 		try {
 			String password = secretSalt + Standards.getPassword() + secretSalt;
-			byte[] key = Arrays.copyOf(sha512.digest(password.getBytes(DEFAULT_ENCODING)), 16);
+			byte[] key = Arrays.copyOf(sha512.get().digest(password.getBytes(DEFAULT_ENCODING)), 16);
 
 			return new SecretKeySpec(key, "AES");
 		} catch (UnsupportedEncodingException e) {

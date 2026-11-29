@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.DosFileAttributeView;
 import java.nio.file.attribute.DosFileAttributes;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * @author The_Fireplace
@@ -69,9 +71,43 @@ public final class Standards {
 	}
 
 	public static void importAccounts(){
-		processData(getConfigV3());
-		processData(getConfigV2());
-		processData(getConfigV1(), false);
+		List<File> sources = new ArrayList<File>();
+		processData(getConfigV3(sources));
+		processData(getConfigV2(sources));
+		processData(getConfigV1(sources), false);
+		deleteMigratedSources(sources);
+	}
+
+	/**
+	 * Deletes the legacy account files only once the converted accounts are on
+	 * disk. The import runs at startup, before the account selector exists, so
+	 * deleting first would lose the migrated accounts whenever the game is closed
+	 * without opening the selector.
+	 */
+	private static void deleteMigratedSources(List<File> sources){
+		if(sources.isEmpty())
+			return;
+		try{
+			if(Config.getInstance() == null){
+				System.err.println("IAS: Account storage is not loaded, keeping " + sources);
+				return;
+			}
+			Config.save();
+		}catch(Throwable t){
+			System.err.println("IAS: Could not save the migrated accounts, keeping " + sources);
+			t.printStackTrace();
+			return;
+		}
+		File saved = new File(IASFOLDER, cfgn);
+		if(!saved.isFile() || saved.length() == 0L){
+			// Config.save() swallows IOExceptions, so a missing or empty file means the write failed.
+			System.err.println("IAS: Migrated account database was not written, keeping " + sources);
+			return;
+		}
+		for(File source: sources){
+			if(source.exists() && !source.delete())
+				System.err.println("IAS: Could not delete the legacy account file " + source);
+		}
 	}
 
 	private static boolean hasData(AccountData data){
@@ -111,10 +147,11 @@ public final class Standards {
 		}
 	}
 
-	private static Config getConfigV3() {
+	private static Config getConfigV3(List<File> sources) {
 		File f = new File(IASFOLDER, ".ias");
 		Config cfg = null;
 		if (f.exists()) {
+			sources.add(f);
 			try {
 				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(f));
 				cfg = (Config) stream.readObject();
@@ -122,15 +159,15 @@ public final class Standards {
 			} catch (IOException | ClassNotFoundException e) {
 				e.printStackTrace();
 			}
-			f.delete();
 		}
 		return cfg;
 	}
 
-	private static Config getConfigV2() {
+	private static Config getConfigV2(List<File> sources) {
 		File f = new File(Minecraft.getInstance().gameDir, ".ias");
 		Config cfg = null;
 		if (f.exists()) {
+			sources.add(f);
 			try {
 				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(f));
 				cfg = (Config) stream.readObject();
@@ -138,15 +175,15 @@ public final class Standards {
 			} catch (IOException | ClassNotFoundException e) {
 				e.printStackTrace();
 			}
-			f.delete();
 		}
 		return cfg;
 	}
 
-	private static Config getConfigV1(){
+	private static Config getConfigV1(List<File> sources) {
 		File f = new File(Minecraft.getInstance().gameDir, "user.cfg");
 		Config cfg = null;
 		if (f.exists()) {
+			sources.add(f);
 			try {
 				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(f));
 				cfg = (Config) stream.readObject();
@@ -154,7 +191,6 @@ public final class Standards {
 			} catch (IOException | ClassNotFoundException e) {
 				e.printStackTrace();
 			}
-			f.delete();
 		}
 		return cfg;
 	}

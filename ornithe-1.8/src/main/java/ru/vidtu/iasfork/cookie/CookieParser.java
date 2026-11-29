@@ -78,7 +78,12 @@ public final class CookieParser {
         return line;
     }
 
-    static String decodeBytes(byte[] bytes) {
+    /**
+     * Decodes a cookie/token file's bytes, honouring UTF-16 BOMs, UTF-8 BOMs and
+     * windows-1252 fallback. Public so the import screen decodes file dumps the
+     * same way this parser does.
+     */
+    public static String decodeBytes(byte[] bytes) {
         if (bytes.length >= 2 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xFE) {
             return new String(bytes, StandardCharsets.UTF_16LE);
         }
