@@ -37,6 +37,7 @@ A fork of [In-Game Account Switcher](https://github.com/The-Fireplace-Minecraft-
 | **26.2** | Fabric / Lunar Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric / Lunar Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
 | **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build` (requires **JDK 8**) | `forge-1.8\build\libs\CookieIAS-3.4.6+1.8.9-forge.jar` |
+| **1.8.9** | Ornithe (Fabric / OneClient) | `cd ornithe-1.8; .\gradlew.bat build` (requires **JDK 21**) | `ornithe-1.8\build\libs\CookieIAS-3.4.6+1.8.9-ornithe.jar` |
 
 If you need cookie alts on Lunar Client 1.8.9,
 check out my injectable tool here https://github.com/naczo5/lunar-cookies
@@ -45,12 +46,20 @@ check out my injectable tool here https://github.com/naczo5/lunar-cookies
 
 **Fabric (Lunar):** [Fabric API](https://modrinth.com/mod/fabric-api) (required), [Mod Menu](https://modrinth.com/mod/modmenu) (recommended)
 
+**Ornithe 1.8.9:** Fabric Loader on **OrnitheMC** — no separate API mod needed on **Polyfrost OneClient 1.8.9**, which bundles **OSL**. On a plain Ornithe 1.8.9 instance, add **OSL** for mod assets.
+
 ## Install
 
 ### 1.8.9 (Forge)
 
 1. Install Forge for **1.8.9**.
 2. Copy `forge-1.8\build\libs\CookieIAS-3.4.6+1.8.9-forge.jar` into the instance's **mods** folder.
+3. Open the account switcher from its title-screen button or press **`O`**.
+
+### 1.8.9 (Ornithe Fabric / OneClient)
+
+1. Use **Polyfrost OneClient 1.8.9** or an **Ornithe 1.8.9** Fabric instance.
+2. Copy `ornithe-1.8\build\libs\CookieIAS-3.4.6+1.8.9-ornithe.jar` into the instance's **mods** folder.
 3. Open the account switcher from its title-screen button or press **`O`**.
 
 ### 26.3 / 26.2 / 1.21.11 (Fabric or Lunar Fabric)
@@ -133,9 +142,14 @@ $env:GRADLE_OPTS = "-Dru.vidtu.ias.only=1.21.11-fabric"
 cd forge-1.8
 .\gradlew.bat build
 cd ..
+
+# 1.8.9 Ornithe / Fabric / OneClient (standalone module — requires JDK 21)
+cd ornithe-1.8
+.\gradlew.bat build
+cd ..
 ```
 
-Built jars appear in `build\libs\`.
+Built jars appear in `build\libs\`, or in the standalone module's `build\libs\` for 1.8.9.
 
 ## Credits
 

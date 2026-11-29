@@ -66,9 +66,17 @@ jobs:
       - name: 'Build'
         timeout-minutes: 60
         run: './gradlew assemble'
+      - name: 'Build Ornithe 1.8.9'
+        timeout-minutes: 20
+        run: |
+          cd ornithe-1.8
+          chmod +x gradlew
+          ./gradlew build -Dorg.gradle.java.home="$JAVA_HOME_21_X64"
       - name: 'Upload'
         timeout-minutes: 10
         uses: 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a' # v7.0.1
         with:
           name: 'Artifacts'
-          path: 'build/libs/'
+          path: |
+            build/libs/
+            ornithe-1.8/build/libs/CookieIAS-*+1.8.9-ornithe.jar

@@ -37,6 +37,7 @@
 | **26.2** | Fabric / Lunar Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric / Lunar Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
 | **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build`（需要 **JDK 8**） | `forge-1.8\build\libs\CookieIAS-3.4.6+1.8.9-forge.jar` |
+| **1.8.9** | Ornithe（Fabric / OneClient） | `cd ornithe-1.8; .\gradlew.bat build`（需要 **JDK 21**） | `ornithe-1.8\build\libs\CookieIAS-3.4.6+1.8.9-ornithe.jar` |
 
 如果你需要在 Lunar Client 1.8.9 上使用 cookie 小号，可以看看我的注入工具：https://github.com/naczo5/lunar-cookies
 
@@ -44,12 +45,20 @@
 
 **Fabric (Lunar)：** [Fabric API](https://modrinth.com/mod/fabric-api)（必需），[Mod Menu](https://modrinth.com/mod/modmenu)（推荐）
 
+**Ornithe 1.8.9：** 在 **OrnitheMC** 上运行的 Fabric Loader — 使用 **Polyfrost OneClient 1.8.9** 时无需额外安装 API 模组，它已内置 **OSL**。普通 Ornithe 1.8.9 实例需自行添加 **OSL** 以加载模组资源。
+
 ## 安装
 
 ### 1.8.9 (Forge)
 
 1. 为 **1.8.9** 安装 Forge。
 2. 将 `forge-1.8\build\libs\CookieIAS-3.4.6+1.8.9-forge.jar` 复制到整合包的 **mods** 文件夹。
+3. 通过标题界面按钮或按 **`O`** 打开账号切换器。
+
+### 1.8.9 (Ornithe Fabric / OneClient)
+
+1. 使用 **Polyfrost OneClient 1.8.9** 或 **Ornithe 1.8.9** 的 Fabric 实例。
+2. 将 `ornithe-1.8\build\libs\CookieIAS-3.4.6+1.8.9-ornithe.jar` 复制到该实例的 **mods** 文件夹。
 3. 通过标题界面按钮或按 **`O`** 打开账号切换器。
 
 ### 26.3 / 26.2 / 1.21.11（Fabric 或 Lunar Fabric）
@@ -132,9 +141,14 @@ $env:GRADLE_OPTS = "-Dru.vidtu.ias.only=1.21.11-fabric"
 cd forge-1.8
 .\gradlew.bat build
 cd ..
+
+# 1.8.9 Ornithe / Fabric / OneClient（独立模块 — 需要 JDK 21）
+cd ornithe-1.8
+.\gradlew.bat build
+cd ..
 ```
 
-构建生成的 jar 会出现在 `build\libs\` 中。
+构建生成的 jar 会出现在 `build\libs\` 中；1.8.9 则出现在各自独立模块的 `build\libs\` 中。
 
 ## 鸣谢
 

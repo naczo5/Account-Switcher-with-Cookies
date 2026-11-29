@@ -38,5 +38,6 @@ else
     echo 'SCRIPT: You must specify the mode of execution.'
     echo 'Normal (Beta/Active): ./compileall normal'
     echo 'Legacy (Beta/Active/Legacy): ./compileall legacy'
+    echo 'Minecraft 1.8.9 is standalone: build forge-1.8/ (JDK 8) and ornithe-1.8/ (JDK 21) directly.'
     exit 2
 fi
