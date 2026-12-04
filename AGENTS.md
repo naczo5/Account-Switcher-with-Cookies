@@ -16,7 +16,7 @@ The maintained versions are **1.8.9 Forge, 1.8.9 Ornithe, 1.21.11, 26.2, and 26.
 - The modern targets (1.21.11, 26.2, 26.3) and 1.8.9 should be developed to be **as close as possible in functionality**. When adding or changing an import/account feature, port it to both the modern screens and the standalone 1.8.9 implementations unless there is a documented platform limitation.
 - **Forge 1.8.9** is a standalone project in `forge-1.8/` and is built separately.
 - **Ornithe 1.8.9** is a standalone project in `ornithe-1.8/` and is built separately. It uses **OrnitheMC** (`fabric-loom:1.17.4` + `ploceus:1.17.9`, Calamus Gen 2 intermediary, Feather 1.8.9 mappings) and runs on Fabric Loader, which is what **Polyfrost OneClient 1.8.9** and Ornithe 1.8.9 Fabric instances use — not Legacy Fabric.
-- The two 1.8.9 projects have **no shared build**; they are independent Gradle projects outside the Stonecutter tree, so changes for 1.8.9 must be applied to both (or to neither).
+- The two 1.8.9 projects are independent Gradle projects outside the Stonecutter tree, but they **compile the shared 1.8.9 sources from `src/1.8.9-shared/java/`** (wired via `sourceSets.main.java.srcDir` in each module's `build.gradle`). Minecraft-free classes (storage, crypto, cookie auth, HTTP, MS auth requests) live there **once**; loader-specific code (GUIs, entrypoints, mixins, `AuthSys`, `Standards`, `MR`) stays per-module. A change to a shared file applies to both builds automatically; per-module files must be changed in both (or neither).
 - **Legacy targets** (1.18.2 through 26.1.2) may provide overrides under `src/_legacy/<mcver>/...`; some newer legacy versions build directly from `src/main` + `src/_legacy/_shared`. They are only built with `-Dru.vidtu.ias.legacy=true` (`./compileall legacy`). They are not part of the maintained feature-parity set.
 - The maintained version set may move when a new Minecraft version releases; update `dev/versions/versions_beta.txt` / `versions_active.txt` and this section together.
 - The active Stonecutter version is `26.3-fabric` in `stonecutter.gradle.kts`. `versions/` contains generated virtual projects; never edit `versions/*/build`.
@@ -33,13 +33,13 @@ The maintained versions are **1.8.9 Forge, 1.8.9 Ornithe, 1.21.11, 26.2, and 26.
 | `src/_legacy/_shared/ru/vidtu/ias/auth/microsoft/` | Modern Microsoft/OAuth/SISU pipeline. |
 | `src/_legacy/_shared/ru/vidtu/ias/auth/localts/` | Localts API client and order parsing. |
 | `src/_legacy/<mcver>/{root,fabric,forge,neoforge}/` | Version-specific overrides for older legacy targets (some newer legacy versions build from `src/main` + `_shared`). |
-| `forge-1.8/src/main/java/` | Standalone 1.8.9 implementation (Forge). |
+| `src/1.8.9-shared/java/` | **Shared 1.8.9 sources** — Minecraft-free classes (`Config`, `EncryptionTools`-adjacent tools, `CookieAuth`/`CookieParser`/`TokenImporter`, `ExtendedAccountData`, `AltDatabase`, `HttpTools`, `JavaTools`, MS auth requests, AWT/Swing file dialogs) compiled into both 1.8.9 builds. |
+| `forge-1.8/src/main/java/` | Standalone 1.8.9 implementation (Forge), loader-specific files only. |
 | `forge-1.8/src/main/java/the_fireplace/ias/gui/GuiCookieImport.java` | **1.8.9 batch import UI** — separate from the modern screen. |
-| `forge-1.8/src/main/java/ru/vidtu/iasfork/cookie/` | 1.8.9 `CookieParser`, `TokenImporter`, `CookieAuth` (private `MsaTokens`, public `MinecraftProfile`). |
 | `ornithe-1.8/src/main/java/` | Standalone 1.8.9 implementation (OrnitheMC / Fabric). Mirrors the `forge-1.8/` sources; loader-specific entrypoints and mixins live here too. |
 | `src/main/resources/assets/ias/lang/*.json` | Modern translations; `en_us.json` is the fallback. |
 | `forge-1.8/src/main/resources/assets/ias/lang/en_us.lang` | 1.8.9 translations (`.lang` format), Forge. |
-| `ornithe-1.8/src/main/resources/assets/ias/lang/en_us.lang` | 1.8.9 translations (`.lang` format), Ornithe. Keep in sync with the Forge copy. |
+| `ornithe-1.8/src/main/resources/assets/ias/lang/en_us.lang` | 1.8.9 translations (`.lang` format), Ornithe. Keep in sync with the Forge copy, except `ias.cfg.*` (Ornithe-only settings keys). |
 | `.agents/skills/refresh-and-cookie-alts/` | Token/cookie format reference, synthetic examples, troubleshooting. |
 | `tests/run-parser-tests` | Standalone parser tests (no JUnit/Minecraft classes). |
 | `.github/workflows/` | Build (main/branches/legacy) and release automation. |
@@ -49,7 +49,7 @@ The maintained versions are **1.8.9 Forge, 1.8.9 Ornithe, 1.21.11, 26.2, and 26.
 **Modern changes are not automatically included in 1.8.9.**
 
 - `forge-1.8` only copies `auth/hypixel/**` and `auth/localts/**` from `src/_legacy/_shared` into its build (`forge-1.8/build.gradle`, task `copyHypixelSources`). `ornithe-1.8` copies the same two packages from the same source in its own `build.gradle`.
-- The 1.8.9 importer uses its own `GuiCookieImport`, `ru.vidtu.iasfork.cookie.CookieParser`, `TokenImporter`, `CookieAuth`, and `MsaTokens`/`GetRequest`/`PostRequest`.
+- The 1.8.9 importer uses its own `GuiCookieImport` (per module) and the shared `src/1.8.9-shared/java/ru/vidtu/iasfork/cookie/` `CookieParser`, `TokenImporter`, `CookieAuth` (private `MsaTokens`, public `MinecraftProfile`) and `MsaTokens`/`GetRequest`/`PostRequest` — compiled into both builds.
 - When changing import UX or batch behavior, update `CookiePopupScreen.java` **and both** `forge-1.8/.../GuiCookieImport.java` and `ornithe-1.8/.../GuiCookieImport.java`, unless the change is explicitly modern-only.
 - Modern translation keys go in `src/main/resources/assets/ias/lang/en_us.json`; 1.8.9 keys go in `forge-1.8/src/main/resources/assets/ias/lang/en_us.lang` and `ornithe-1.8/src/main/resources/assets/ias/lang/en_us.lang`.
 - The two 1.8.9 projects are maintained in parity with each other as well: a behavior change in one belongs in both.

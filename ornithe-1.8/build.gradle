@@ -33,6 +33,7 @@ task copyHypixelSources(type: Copy) {
     into 'build/generated-sources/ias-shared'
 }
 
+sourceSets.main.java.srcDir '../src/1.8.9-shared/java'
 sourceSets.main.java.srcDir 'build/generated-sources/ias-shared'
 compileJava.dependsOn copyHypixelSources
 
