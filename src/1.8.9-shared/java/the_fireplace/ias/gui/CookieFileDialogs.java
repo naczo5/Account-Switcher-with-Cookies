@@ -22,6 +22,11 @@ import java.util.Locale;
 
 /**
  * OS file dialogs for cookie import.
+ * <p>
+ * When the game JVM is initialized in AWT headless mode (for example under LWJGL),
+ * {@link #pickExternal} launches a minimal JDK-only child JVM running
+ * {@link FilePickerMain} with {@code -Djava.awt.headless=false} so native/Swing
+ * file dialogs can still open. No shell is invoked and no user-supplied commands are executed.
  */
 public final class CookieFileDialogs {
     private static final Charset UTF_8 = Charset.forName("UTF-8");

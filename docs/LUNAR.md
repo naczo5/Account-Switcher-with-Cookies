@@ -10,7 +10,7 @@ This fork is scoped for **Lunar Client** and **Localts** cookie alt import. Stan
 | **26.2** | Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
 | **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build` (requires **JDK 8**) | `forge-1.8\build\libs\CookieIAS-*+1.8.9-forge.jar` |
-| **1.8.9** | Ornithe (Fabric / OneClient) | `cd ornithe-1.8; .\gradlew.bat build` (requires **JDK 21**) | `ornithe-1.8\build\libs\CookieIAS-*+1.8.9-ornithe.jar` |
+| **1.8.9** | OneClient / Ornithe (Fabric) | `cd ornithe-1.8; .\gradlew.bat build` (requires **JDK 21**) | `ornithe-1.8\build\libs\CookieIAS-*+1.8.9-oneclient.jar` |
 
 Lunar's 1.8.9 profile is **Forge**, so use the Forge jar there. The Ornithe 1.8.9 jar targets Fabric Loader on **OrnitheMC** — **Polyfrost OneClient 1.8.9** or a plain Ornithe 1.8.9 instance — not Lunar.
 

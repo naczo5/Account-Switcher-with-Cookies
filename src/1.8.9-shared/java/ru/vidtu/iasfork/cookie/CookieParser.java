@@ -231,7 +231,7 @@ public final class CookieParser {
     private static ParsedCookies fromCookieHeader(String text) throws CookieAuthException {
         Map<String, CookieEntry> cookies = new LinkedHashMap<>();
         String domain = "login.live.com";
-        for (String segment : text.split(";")) {
+        for (String segment : text.split("[;\\n]")) {
             segment = segment.trim();
             if (segment.isEmpty()) {
                 continue;

@@ -112,11 +112,11 @@ Always compile **26.3, 26.2, and 1.21.11** after touching shared/modern code; th
 
 ## Versioning and release
 
-- Version: `gradle.properties` → `version=3.4.6`.
+- Version: `gradle.properties` → `version=3.5.0`.
 - Also update when bumping:
   - `README.md` and `README.zh-CN.md` artifact names.
   - `forge-1.8/build.gradle` (`version = '<version>+1.8.9-forge'`).
-  - `ornithe-1.8/build.gradle` (`version = '<version>+1.8.9-ornithe'`).
+  - `ornithe-1.8/build.gradle` (`version = '<version>+1.8.9-oneclient'`).
   - `src/_legacy/_shared/ru/vidtu/ias/auth/localts/LocaltsClient.java` (`USER_AGENT`).
   - Any `CookieIAS-<version>` docs.
 - CI:
@@ -126,7 +126,7 @@ Always compile **26.3, 26.2, and 1.21.11** after touching shared/modern code; th
 - A draft release can be created with the version tag and all five jars:
   - modern: `build/libs/CookieIAS-<version>+{26.3,26.2,1.21.11}-fabric.jar`
   - legacy: `forge-1.8/build/libs/CookieIAS-<version>+1.8.9-forge.jar`
-  - legacy: `ornithe-1.8/build/libs/CookieIAS-<version>+1.8.9-ornithe.jar`
+  - legacy: `ornithe-1.8/build/libs/CookieIAS-<version>+1.8.9-oneclient.jar`
 
 ## Code style
 

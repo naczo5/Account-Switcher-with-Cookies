@@ -72,7 +72,7 @@ jobs:
           mkdir -p build-artifacts
           cp -v build/libs/CookieIAS-*.jar build-artifacts/
           cp -v forge-1.8/build/libs/CookieIAS-*.jar build-artifacts/
-          cp -v ornithe-1.8/build/libs/CookieIAS-*+1.8.9-ornithe.jar build-artifacts/
+          cp -v ornithe-1.8/build/libs/CookieIAS-*+1.8.9-oneclient.jar build-artifacts/
 
       - name: 'Upload Artifacts'
         timeout-minutes: 5

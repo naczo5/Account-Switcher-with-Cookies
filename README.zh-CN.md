@@ -36,8 +36,8 @@
 | **26.3** | Fabric / Lunar Fabric | `.\gradlew.bat :26.3-fabric:jar` | `build\libs\CookieIAS-*+26.3-fabric.jar` |
 | **26.2** | Fabric / Lunar Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric / Lunar Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
-| **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build`（需要 **JDK 8**） | `forge-1.8\build\libs\CookieIAS-3.4.6+1.8.9-forge.jar` |
-| **1.8.9** | Ornithe（Fabric / OneClient） | `cd ornithe-1.8; .\gradlew.bat build`（需要 **JDK 21**） | `ornithe-1.8\build\libs\CookieIAS-3.4.6+1.8.9-ornithe.jar` |
+| **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build`（需要 **JDK 8**） | `forge-1.8\build\libs\CookieIAS-3.5.0+1.8.9-forge.jar` |
+| **1.8.9** | OneClient / Ornithe（Fabric） | `cd ornithe-1.8; .\gradlew.bat build`（需要 **JDK 21**） | `ornithe-1.8\build\libs\CookieIAS-3.5.0+1.8.9-oneclient.jar` |
 
 如果你需要在 Lunar Client 1.8.9 上使用 cookie 小号，可以看看我的注入工具：https://github.com/naczo5/lunar-cookies
 
@@ -52,13 +52,13 @@
 ### 1.8.9 (Forge)
 
 1. 为 **1.8.9** 安装 Forge。
-2. 将 `forge-1.8\build\libs\CookieIAS-3.4.6+1.8.9-forge.jar` 复制到整合包的 **mods** 文件夹。
+2. 将 `forge-1.8\build\libs\CookieIAS-3.5.0+1.8.9-forge.jar` 复制到整合包的 **mods** 文件夹。
 3. 通过标题界面按钮或按 **`O`** 打开账号切换器。
 
 ### 1.8.9 (Ornithe Fabric / OneClient)
 
 1. 使用 **Polyfrost OneClient 1.8.9** 或 **Ornithe 1.8.9** 的 Fabric 实例。
-2. 将 `ornithe-1.8\build\libs\CookieIAS-3.4.6+1.8.9-ornithe.jar` 复制到该实例的 **mods** 文件夹。
+2. 将 `ornithe-1.8\build\libs\CookieIAS-3.5.0+1.8.9-oneclient.jar` 复制到该实例的 **mods** 文件夹。
 3. 通过标题界面按钮或按 **`O`** 打开账号切换器。
 
 ### 26.3 / 26.2 / 1.21.11（Fabric 或 Lunar Fabric）
@@ -121,6 +121,29 @@ Lunar Fabric 的设置与疑难解答请参见 [docs/LUNAR.md](docs/LUNAR.md)。
 
 **Q:** 这个模组是开源的吗？  
 **A:** 是的，采用 [GNU LGPLv3](LICENSE)，与上游 IAS 相同。
+
+## 安全与网络透明性
+
+账号切换器和 cookie/令牌导入工具会使用一些容易被自动化木马扫描器或 AI 代码审计误报的 API。本仓库中的所有敏感调用均为开源实现，仅用于本地账号切换功能：
+
+### 网络请求目标
+
+本模组**绝不会**将令牌、cookie、凭据、硬件信息或本地文件发送至任何开发者服务器、Discord Webhook 或统计服务。网络请求仅会发送至以下目标：
+
+| 目标域名 | 用途 | 触发时机 |
+|---|---|---|
+| `login.live.com`、`login.microsoftonline.com`、`sisu.xboxlive.com`、`user.auth.xboxlive.com`、`xsts.auth.xboxlive.com`、`api.minecraftservices.com` | 标准的 Microsoft / Xbox / Minecraft 认证与个人资料更新 | 仅在你添加、刷新、导入或管理账号时 |
+| `sessionserver.mojang.com`、`api.mojang.com`、`namemc.com` / `minotar.net`（1.8.9） | Hypixel 封禁检查会话验证、UUID 查询与皮肤预览 | 仅在打开账号列表、刷新资料或执行 Hypixel 检查时 |
+| `localts.store` | Localts 商店 API（余额、商品、订单、购买） | 仅在你填写了 Localts API 密钥并操作 Localts 商店界面时 |
+| `mc.hypixel.net`、`api.hypixel.net`（以及你自行配置的 SOCKS5/HTTP 代理或 LiquidProxy 路由） | 可选的 Hypixel 等级查询与协议 47 封禁检查 | 仅在你主动执行 Hypixel 检查时 |
+| `raw.githubusercontent.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/main/.ias/disabled_v1` | 上游 IAS 针对严重故障版本的远程禁用检查 | 每小时后台检查一次（可通过 `-Dias.skipDisableScanning=true` 禁用） |
+
+### 为什么自动化工具可能误报特定文件
+
+- **会话 / `User` 字段访问（`MinecraftAccessor`、1.8.9 `MR`）**：用于修改内存中 Minecraft 的 `User`/`Session` 字段，从而实现无需重启游戏的账号切换。盗号木马也会读取同一字段，因此常触发启发式规则误报。
+- **启动子 JVM 进程（`CookieFileDialogs` + `FilePickerMain`）**：通过 `ProcessBuilder`（`java`/`javaw`）运行仅依赖 JDK 的 `FilePickerMain` 类。这是因为 Minecraft/LWJGL 可能会将主 JVM 锁定在 AWT 无头（headless）模式，导致无法直接弹出系统文件选择框。
+- **系统信息与隐藏的 `.iasp`/`.iasx` 文件（`HardwareCrypt`、1.8.9 `Standards`）**：上游 IAS 的本地加密实现仅在本地读取环境变量、系统属性和网卡 MAC 地址以派生机器本地 AES 密钥，避免已保存的 Microsoft 账号以明文形式存放在磁盘上，相关数据不会通过网络发送。在 1.8.9 中，`.iasp` 用于保存本地 AES 密钥并设置 Windows 隐藏属性。
+- **Cookie 与令牌解析（`CookieAuth`、`MSAuth`、`CookieParser`、`TokenImporter`）**：仅解析你主动拖放、浏览选择或粘贴的文件/文本，并将认证请求直接发往 Microsoft/Xbox/Minecraft 官方接口（在 SISU 流程需要浏览器一致性的请求中使用常规浏览器 `User-Agent`）。如前所述，cookie 导入默认使用 `DummyCrypt`（本地未加密存储），如需加密请使用常规 Microsoft 登录。
 
 ## 构建
 

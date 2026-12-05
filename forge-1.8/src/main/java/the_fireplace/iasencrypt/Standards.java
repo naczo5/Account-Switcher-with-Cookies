@@ -15,6 +15,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
+ * Legacy IAS local encrypted account storage ({@code .iasx} database and {@code .iasp} local AES key file).
+ * All files remain strictly on the local machine; {@code .iasp} is marked hidden on Windows by upstream IAS.
+ *
  * @author The_Fireplace
  */
 public final class Standards {

@@ -14,8 +14,31 @@ public final class CookieEntry {
         this.domain = domain;
         this.path = path;
         this.secure = secure;
-        this.name = name;
-        this.value = value;
+        this.name = stripControlChars(name);
+        this.value = stripControlChars(value);
+    }
+
+    /**
+     * A cookie value cannot carry control characters. Stripping them here keeps a malformed
+     * dump from producing a header value that HTTP rejects with a message containing the cookie.
+     */
+    private static String stripControlChars(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        StringBuilder clean = null;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c >= 0x20 && c != 0x7F) {
+                if (clean != null) {
+                    clean.append(c);
+                }
+            } else if (clean == null) {
+                clean = new StringBuilder(raw.length());
+                clean.append(raw, 0, i);
+            }
+        }
+        return clean == null ? raw : clean.toString();
     }
 
     public String domain() {

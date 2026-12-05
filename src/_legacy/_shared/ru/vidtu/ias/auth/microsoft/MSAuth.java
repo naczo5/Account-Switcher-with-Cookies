@@ -70,6 +70,10 @@ import java.util.regex.Pattern;
 
 /**
  * Class for Microsoft authentication system.
+ * <p>
+ * Handles user-initiated OAuth2, SISU cookie, Xbox Live, and Minecraft Services flows.
+ * User-supplied tokens and cookies are sent exclusively to official Microsoft, Xbox Live,
+ * and Minecraft authentication endpoints and are never transmitted elsewhere.
  *
  * @author VidTu
  * @see <a href="https://wiki.vg/Microsoft_Authentication_Scheme">wiki.vg/Microsoft_Authentication_Scheme</a>

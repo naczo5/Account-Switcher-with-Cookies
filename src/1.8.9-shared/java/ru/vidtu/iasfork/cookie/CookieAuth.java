@@ -5,6 +5,7 @@ import ru.vidtu.iasfork.msauth.AuthSys;
 import ru.vidtu.iasfork.msauth.GetRequest;
 import ru.vidtu.iasfork.msauth.PostRequest;
 
+import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -14,6 +15,10 @@ import java.util.Map;
 
 /**
  * Cookie and Localts authentication for 1.8.9.
+ * <p>
+ * Exchanges user-imported Microsoft session cookies, refresh tokens, or MCA tokens
+ * directly with official Microsoft, Xbox Live (SISU/XSTS), and Minecraft Services
+ * endpoints. Credentials are never transmitted to any third-party server.
  */
 public final class CookieAuth {
     private static final String SISU_AUTH_URL = "https://sisu.xboxlive.com/connect/XboxLive/?state=login&cobrandId=8058f65d-ce06-4c30-9559-473c9275a65d&tid=896928775&ru=https%3A%2F%2Fwww.minecraft.net%2Fen-us%2Flogin&aid=1142970254";
@@ -227,8 +232,15 @@ public final class CookieAuth {
                 .header("User-Agent", COOKIE_USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .header("Accept-Language", "en-US,en;q=0.8");
-        if (cookieHeader != null && !cookieHeader.trim().isEmpty()) {
-            gr.header("Cookie", cookieHeader);
+        if (cookieHeader != null && !cookieHeader.trim().isEmpty() && isSisuCookieTarget(url)) {
+            try {
+                gr.header("Cookie", cookieHeader);
+            } catch (IllegalArgumentException invalidHeader) {
+                // HttpURLConnection echoes the rejected value in its message, so letting the
+                // raw exception escape would put the session cookies on screen and in the log.
+                throw new CookieAuthException("Cookie data contains characters HTTP cannot carry.",
+                        "ias.error.cookie.invalid");
+            }
         }
         gr.get();
         int status = gr.response();
@@ -253,6 +265,28 @@ public final class CookieAuth {
             throw new CookieAuthException("SISU redirect missing Location header.", "ias.error.cookie.expired");
         }
         return location.replace(" ", "%20");
+    }
+
+    /**
+     * Session cookies are replayed only to Microsoft's HTTPS login hosts. Every SISU hop target
+     * comes from a server-supplied Location, so an off-allowlist or plain-HTTP redirect must
+     * follow the hop without receiving the cookie header.
+     */
+    private static boolean isSisuCookieTarget(String url) {
+        try {
+            URL parsed = new URL(url);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol())) {
+                return false;
+            }
+            String host = parsed.getHost();
+            if (host == null) {
+                return false;
+            }
+            host = host.toLowerCase();
+            return "live.com".equals(host) || host.endsWith(".live.com") || "sisu.xboxlive.com".equals(host);
+        } catch (Exception malformed) {
+            return false;
+        }
     }
 
     private static String extractMetaRefresh(String body) {
