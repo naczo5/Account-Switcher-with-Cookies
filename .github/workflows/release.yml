@@ -72,11 +72,18 @@ jobs:
           chmod +x gradlew
           ./gradlew build -Dorg.gradle.java.home="$JAVA_HOME_8_X64"
 
+      - name: 'Build Ornithe 1.8.9 Target'
+        run: |
+          cd ornithe-1.8
+          chmod +x gradlew
+          ./gradlew build -Dorg.gradle.java.home="$JAVA_HOME_21_X64"
+
       - name: 'Collect Release Artifacts'
         run: |
           mkdir -p release-assets
           cp -v build/libs/CookieIAS-*.jar release-assets/
           cp -v forge-1.8/build/libs/CookieIAS-*.jar release-assets/
+          cp -v ornithe-1.8/build/libs/CookieIAS-*+1.8.9-oneclient.jar release-assets/
           echo "Collected Jars:"
           ls -lh release-assets/
 

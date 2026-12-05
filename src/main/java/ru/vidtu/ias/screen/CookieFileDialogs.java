@@ -53,6 +53,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * OS file dialogs for cookie import.
+ * <p>
+ * When the game JVM is initialized in AWT headless mode (for example under LWJGL),
+ * {@link #pickFilesExternal} launches a minimal JDK-only child JVM running
+ * {@link FilePickerMain} with {@code -Djava.awt.headless=false} so native/Swing
+ * file dialogs can still open. No shell is invoked and no user-supplied commands are executed.
  *
  * @author VidTu
  */

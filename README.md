@@ -36,7 +36,8 @@ A fork of [In-Game Account Switcher](https://github.com/The-Fireplace-Minecraft-
 | **26.3** | Fabric / Lunar Fabric | `.\gradlew.bat :26.3-fabric:jar` | `build\libs\CookieIAS-*+26.3-fabric.jar` |
 | **26.2** | Fabric / Lunar Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric / Lunar Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
-| **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build` (requires **JDK 8**) | `forge-1.8\build\libs\CookieIAS-3.4.6+1.8.9-forge.jar` |
+| **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build` (requires **JDK 8**) | `forge-1.8\build\libs\CookieIAS-3.5.0+1.8.9-forge.jar` |
+| **1.8.9** | OneClient / Ornithe (Fabric) | `cd ornithe-1.8; .\gradlew.bat build` (requires **JDK 21**) | `ornithe-1.8\build\libs\CookieIAS-3.5.0+1.8.9-oneclient.jar` |
 
 If you need cookie alts on Lunar Client 1.8.9,
 check out my injectable tool here https://github.com/naczo5/lunar-cookies
@@ -45,12 +46,20 @@ check out my injectable tool here https://github.com/naczo5/lunar-cookies
 
 **Fabric (Lunar):** [Fabric API](https://modrinth.com/mod/fabric-api) (required), [Mod Menu](https://modrinth.com/mod/modmenu) (recommended)
 
+**Ornithe 1.8.9:** Fabric Loader on **OrnitheMC** — no separate API mod needed on **Polyfrost OneClient 1.8.9**, which bundles **OSL**. On a plain Ornithe 1.8.9 instance, add **OSL** for mod assets.
+
 ## Install
 
 ### 1.8.9 (Forge)
 
 1. Install Forge for **1.8.9**.
-2. Copy `forge-1.8\build\libs\CookieIAS-3.4.6+1.8.9-forge.jar` into the instance's **mods** folder.
+2. Copy `forge-1.8\build\libs\CookieIAS-3.5.0+1.8.9-forge.jar` into the instance's **mods** folder.
+3. Open the account switcher from its title-screen button or press **`O`**.
+
+### 1.8.9 (Ornithe Fabric / OneClient)
+
+1. Use **Polyfrost OneClient 1.8.9** or an **Ornithe 1.8.9** Fabric instance.
+2. Copy `ornithe-1.8\build\libs\CookieIAS-3.5.0+1.8.9-oneclient.jar` into the instance's **mods** folder.
 3. Open the account switcher from its title-screen button or press **`O`**.
 
 ### 26.3 / 26.2 / 1.21.11 (Fabric or Lunar Fabric)
@@ -114,6 +123,29 @@ Place personal alt files in a local `cookies/` folder (gitignored) — **never**
 **Q:** Is this mod open source?  
 **A:** Yes, under [GNU LGPLv3](LICENSE), same as upstream IAS.
 
+## Security & Network Transparency
+
+Account switchers and cookie/token importers use APIs that automated RAT scanners and AI code checks frequently flag as false positives. Every sensitive pattern in this repository is open source and exists solely for local account switching:
+
+### Network endpoints contacted
+
+This mod **never** sends tokens, cookies, credentials, hardware IDs, or files to any developer server, Discord webhook, or analytics endpoint. Network requests only go to:
+
+| Destination | Purpose | When it runs |
+|---|---|---|
+| `login.live.com`, `login.microsoftonline.com`, `sisu.xboxlive.com`, `user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`, `api.minecraftservices.com` | Standard Microsoft / Xbox / Minecraft authentication and profile updates | Only when you add, refresh, import, or manage an account |
+| `sessionserver.mojang.com`, `api.mojang.com`, `namemc.com` / `minotar.net` (1.8.9) | Session join for Hypixel ban check, UUID/profile lookup, and skin previews | Only when opening the account list, refreshing profiles, or running a Hypixel check |
+| `localts.store` | Localts marketplace API (balance, products, orders, purchases) | Only when you enter a Localts API key and use the Localts Store screen |
+| `mc.hypixel.net`, `api.hypixel.net` (plus your configured SOCKS5/HTTP proxy or LiquidProxy route) | Optional Hypixel rank lookup and protocol-47 ban check | Only when you explicitly run a Hypixel check |
+| `raw.githubusercontent.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/main/.ias/disabled_v1` | Upstream IAS remote disable check for critically broken releases | Hourly background check (disable with `-Dias.skipDisableScanning=true`) |
+
+### Why automated tools may flag specific files
+
+- **Session / `User` access (`MinecraftAccessor`, 1.8.9 `MR`)**: Modifies Minecraft's in-memory `User`/`Session` fields so you can switch accounts without restarting the game. Stealers read the same field, which triggers heuristic scanners.
+- **Child JVM process (`CookieFileDialogs` + `FilePickerMain`)**: Uses `ProcessBuilder` (`java`/`javaw`) to run the standalone JDK-only `FilePickerMain` class. This is required because Minecraft/LWJGL can lock the main JVM into AWT headless mode, which prevents the OS file dialog from opening otherwise.
+- **System info & hidden `.iasp`/`.iasx` files (`HardwareCrypt`, 1.8.9 `Standards`)**: Upstream IAS local encryption reads environment variables, system properties, and local network MAC addresses solely to derive a machine-local AES key so saved Microsoft accounts aren't stored in plaintext on disk. Nothing is transmitted over the network. On 1.8.9, `.iasp` stores the local AES key file with the Windows hidden attribute.
+- **Cookie & token parsing (`CookieAuth`, `MSAuth`, `CookieParser`, `TokenImporter`)**: Only parses files/text you explicitly drop, browse, or paste, and sends the resulting auth requests directly to Microsoft/Xbox/Minecraft endpoints (using a standard browser `User-Agent` where SISU requires browser parity). As noted above, cookie imports use `DummyCrypt` (unencrypted local storage) unless you use standard Microsoft login.
+
 ## Building
 
 ```powershell
@@ -133,9 +165,14 @@ $env:GRADLE_OPTS = "-Dru.vidtu.ias.only=1.21.11-fabric"
 cd forge-1.8
 .\gradlew.bat build
 cd ..
+
+# 1.8.9 Ornithe / Fabric / OneClient (standalone module — requires JDK 21)
+cd ornithe-1.8
+.\gradlew.bat build
+cd ..
 ```
 
-Built jars appear in `build\libs\`.
+Built jars appear in `build\libs\`, or in the standalone module's `build\libs\` for 1.8.9.
 
 ## Credits
 

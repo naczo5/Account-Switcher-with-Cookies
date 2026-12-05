@@ -41,6 +41,7 @@ if /I "%~1"=="normal" (
 echo ERROR: You must specify the mode of execution.
 echo Normal (Beta/Active): compileall.cmd normal
 echo Legacy (Beta/Active/Legacy): compileall.cmd legacy
+echo Minecraft 1.8.9 is standalone: run compileone-1.8.9.cmd and compileone-1.8.9-ornithe.cmd.
 exit /B 2
 
 :end

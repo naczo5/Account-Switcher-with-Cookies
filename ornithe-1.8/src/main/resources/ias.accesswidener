@@ -1,0 +1,8 @@
+accessWidener v1 named
+
+# Session injection (replaces the Forge access transformer for field_71449_j).
+accessible field net/minecraft/client/Minecraft session Lnet/minecraft/client/Session;
+mutable field net/minecraft/client/Minecraft session Lnet/minecraft/client/Session;
+
+# Lets the main-menu detector read widget lists without reflection.
+accessible field net/minecraft/client/gui/screen/Screen buttons Ljava/util/List;

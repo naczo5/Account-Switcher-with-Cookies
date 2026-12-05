@@ -88,7 +88,13 @@ public class GuiAccountSelector extends GuiScreen {
 		}
 		accountsgui = new GuiAccountSelector.List(this.mc);
 		accountsgui.registerScrollButtons(5, 6);
-		query = I18n.format("ias.search");
+		// Bulk import returns to this same instance and edits can replace rows while
+		// the screen is hidden, so the rows are rebuilt from storage on every
+		// (re)open. An in-progress search text survives a resize or a child screen.
+		if (query == null) {
+			query = I18n.format("ias.search");
+		}
+		updateQueried();
 		this.buttonList.clear();
 		//Above Top Row
 		this.buttonList.add(reloadskins = new GuiButton(8, this.width / 2 - 154 - 10, this.height - 76 - 8, 80, 20, I18n.format("ias.reloadskins")));
@@ -339,7 +345,10 @@ public class GuiAccountSelector extends GuiScreen {
 			// Stop any running Hypixel check so it cannot write results for removed accounts.
 			hypixelCheckId++;
 			hypixelCheckRunning = false;
-			AltDatabase.getInstance().getAlts().clear();
+			ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
+			synchronized (alts) {
+				alts.clear();
+			}
 			hypixelResults.clear();
 			hypixelPhases.clear();
 			saveHypixelResults();
@@ -354,7 +363,10 @@ public class GuiAccountSelector extends GuiScreen {
 	 * Delete the selected account
 	 */
 	private void delete(){
-		AltDatabase.getInstance().getAlts().remove(getCurrentAsEditable());
+		ArrayList<AccountData> alts = getAccountList();
+		synchronized (alts) {
+			alts.remove(getCurrentAsEditable());
+		}
 		if(selectedAccountIndex > 0)
 			selectedAccountIndex--;
 		updateQueried();
@@ -556,7 +568,43 @@ public class GuiAccountSelector extends GuiScreen {
 	 * Edits the current account's information
 	 */
 	private void edit(){
-		mc.displayGuiScreen(new GuiEditAccount(selectedAccountIndex));
+		// queriedaccounts is filtered by the search box, so selectedAccountIndex is a
+		// row in that list, not an index into AltDatabase. Resolve the stored instance
+		// and let GuiEditAccount look its database position up.
+		ExtendedAccountData selected = resolveSelectedAccount();
+		if (selected == null) {
+			loginfailed = new Throwable(I18n.format("ias.accounts.edit.missing"));
+			return;
+		}
+		mc.displayGuiScreen(new GuiEditAccount(selected));
+	}
+
+	/**
+	 * Returns the AltDatabase entry behind the selected row. Identity is checked
+	 * first; value equality is the fallback for entries the selector rewrote while
+	 * converting legacy account data.
+	 */
+	private ExtendedAccountData resolveSelectedAccount() {
+		if (selectedAccountIndex < 0 || selectedAccountIndex >= queriedaccounts.size()) {
+			return null;
+		}
+		ExtendedAccountData selected = queriedaccounts.get(selectedAccountIndex);
+		ArrayList<AccountData> alts = getAccountList();
+		// The merge in Config.save() can run on a worker thread; hold that merge's
+		// lock across both passes so the list cannot change mid-iteration.
+		synchronized (alts) {
+			for (AccountData alt : alts) {
+				if (alt == selected) {
+					return selected;
+				}
+			}
+			for (AccountData alt : alts) {
+				if (alt instanceof ExtendedAccountData && selected.equals(alt)) {
+					return (ExtendedAccountData) alt;
+				}
+			}
+		}
+		return null;
 	}
 
 	private void updateQueried(){
@@ -572,9 +620,22 @@ public class GuiAccountSelector extends GuiScreen {
 				}
 			}
 		}
+		// The rows above can be shorter or reordered from the previous list (narrowed
+		// filter, deleted accounts, bulk import replacing entries). Keep both cursor
+		// indices inside it so no reader picks a row that is gone; an empty list needs
+		// no clamp because every reader guards with isEmpty().
 		if(!queriedaccounts.isEmpty()){
 			while(selectedAccountIndex >= queriedaccounts.size()){
 				selectedAccountIndex--;
+			}
+			if(selectedAccountIndex < 0){
+				selectedAccountIndex = 0;
+			}
+			if(prevIndex >= queriedaccounts.size()){
+				prevIndex = queriedaccounts.size() - 1;
+			}
+			if(prevIndex < 0){
+				prevIndex = 0;
 			}
 		}
 	}
@@ -633,17 +694,22 @@ public class GuiAccountSelector extends GuiScreen {
 		}
 	}
 	private ArrayList<ExtendedAccountData> convertData(){
-		ArrayList<AccountData> tmp = (ArrayList<AccountData>) AltDatabase.getInstance().getAlts().clone();
+		ArrayList<AccountData> alts = AltDatabase.getInstance().getAlts();
 		ArrayList<ExtendedAccountData> converted = new ArrayList();
-		int index=0;
-		for(AccountData data : tmp){
-			if(data instanceof ExtendedAccountData){
-				converted.add((ExtendedAccountData) data);
-			}else{
-				converted.add(new ExtendedAccountData(EncryptionTools.decode(data.user), EncryptionTools.decode(data.pass), data.alias));
-				AltDatabase.getInstance().getAlts().set(index, new ExtendedAccountData(EncryptionTools.decode(data.user), EncryptionTools.decode(data.pass), data.alias));
+		// The merge in Config.save() can run on a worker thread; pair this clone
+		// with that merge's lock so the list cannot change mid-iteration.
+		synchronized (alts) {
+			ArrayList<AccountData> tmp = (ArrayList<AccountData>) alts.clone();
+			int index = 0;
+			for (AccountData data : tmp) {
+				if (data instanceof ExtendedAccountData) {
+					converted.add((ExtendedAccountData) data);
+				} else {
+					converted.add(new ExtendedAccountData(EncryptionTools.decode(data.user), EncryptionTools.decode(data.pass), data.alias));
+					alts.set(index, new ExtendedAccountData(EncryptionTools.decode(data.user), EncryptionTools.decode(data.pass), data.alias));
+				}
+				index++;
 			}
-			index++;
 		}
 		return converted;
 	}
@@ -651,10 +717,14 @@ public class GuiAccountSelector extends GuiScreen {
 		return AltDatabase.getInstance().getAlts();
 	}
 	private ExtendedAccountData getCurrentAsEditable(){
-		for(AccountData dat : getAccountList()){
-			if(dat instanceof ExtendedAccountData){
-				if(dat.equals(queriedaccounts.get(selectedAccountIndex))){
-					return (ExtendedAccountData) dat;
+		ArrayList<AccountData> alts = getAccountList();
+		ExtendedAccountData current = queriedaccounts.get(selectedAccountIndex);
+		synchronized (alts) {
+			for (AccountData dat : alts) {
+				if (dat instanceof ExtendedAccountData) {
+					if (dat.equals(current)) {
+						return (ExtendedAccountData) dat;
+					}
 				}
 			}
 		}

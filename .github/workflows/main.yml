@@ -60,11 +60,19 @@ jobs:
           chmod +x gradlew
           ./gradlew build -Dorg.gradle.java.home="$JAVA_HOME_8_X64"
 
+      - name: 'Build Ornithe 1.8.9'
+        timeout-minutes: 20
+        run: |
+          cd ornithe-1.8
+          chmod +x gradlew
+          ./gradlew build -Dorg.gradle.java.home="$JAVA_HOME_21_X64"
+
       - name: 'Collect Artifacts'
         run: |
           mkdir -p build-artifacts
           cp -v build/libs/CookieIAS-*.jar build-artifacts/
           cp -v forge-1.8/build/libs/CookieIAS-*.jar build-artifacts/
+          cp -v ornithe-1.8/build/libs/CookieIAS-*+1.8.9-oneclient.jar build-artifacts/
 
       - name: 'Upload Artifacts'
         timeout-minutes: 5

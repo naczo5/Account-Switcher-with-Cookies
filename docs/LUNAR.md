@@ -9,6 +9,10 @@ This fork is scoped for **Lunar Client** and **Localts** cookie alt import. Stan
 | **26.3** | Fabric | `.\gradlew.bat :26.3-fabric:jar` | `build\libs\CookieIAS-*+26.3-fabric.jar` |
 | **26.2** | Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
+| **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build` (requires **JDK 8**) | `forge-1.8\build\libs\CookieIAS-*+1.8.9-forge.jar` |
+| **1.8.9** | OneClient / Ornithe (Fabric) | `cd ornithe-1.8; .\gradlew.bat build` (requires **JDK 21**) | `ornithe-1.8\build\libs\CookieIAS-*+1.8.9-oneclient.jar` |
+
+Lunar's 1.8.9 profile is **Forge**, so use the Forge jar there. The Ornithe 1.8.9 jar targets Fabric Loader on **OrnitheMC** — **Polyfrost OneClient 1.8.9** or a plain Ornithe 1.8.9 instance — not Lunar.
 
 ## Install
 
@@ -17,6 +21,12 @@ This fork is scoped for **Lunar Client** and **Localts** cookie alt import. Stan
 1. Use a Lunar **Fabric** profile for **26.3**, **26.2**, or **1.21.11**.
 2. Open version **Settings** → **Mods**, drag in the matching jar (or use the folder button).
 3. Ensure **Fabric API** is present for that Minecraft version.
+
+### 1.8.9 Forge / Ornithe
+
+1. Launch **1.8.9** with **Forge** (Lunar profile) or with **OrnitheMC** Fabric (**Polyfrost OneClient 1.8.9** or an Ornithe 1.8.9 instance).
+2. Drag the matching 1.8.9 jar into the profile **Mods** folder. OneClient bundles **OSL**; a plain Ornithe 1.8.9 instance needs **OSL** added for mod assets.
+3. Open the account switcher from its title-screen button or with **`O`**.
 
 ## Accessing the mod on Lunar
 
@@ -35,7 +45,7 @@ This mod provides **Direct Play** buttons to enter the game menus without passin
 - **Singleplayer** opens the vanilla world list directly.
 - **Multiplayer** opens an IAS-owned **direct-connect** screen (type a server IP and join, Enter works too). It deliberately avoids all vanilla multiplayer screens: on gated setups Lunar hooks those and their buttons silently do nothing. The last used IP is pre-filled automatically.
 - **On the direct-connect screen:** a **Server List** button offers the vanilla server list as a fallback for setups without the gate.
-- **1.8.9 Forge parity:** the same two buttons are on the 1.8 account selector GUI only. (Note: 1.8.9 still opens the server list, as that version has no direct-connect screen.)
+- **1.8.9 parity (Forge and Ornithe):** the same two buttons are on the 1.8 account selector GUI only. (Note: 1.8.9 still opens the server list, as that version has no direct-connect screen.)
 - Can be toggled in the mod settings (**Config → Direct Play Buttons**).
 
 Online-mode servers still need a valid Microsoft session — log in via IAS first. Offline servers work without one.

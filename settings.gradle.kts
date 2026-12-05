@@ -149,4 +149,7 @@ else if (includeLegacyVersions) "Legacy"
 else "Normal"
 logger.lifecycle("Mode: '${mode}'.")
 
-// Minecraft 1.8.9 Forge uses forge-1.8/ as a standalone FG2 project (see forge-1.8/README in docs).
+// Minecraft 1.8.9 is intentionally absent from "dev/versions/*.txt": both loaders are
+// standalone projects outside the Stonecutter tree. "forge-1.8/" is a ForgeGradle 2 project
+// and "ornithe-1.8/" is an OrnitheMC (Fabric / OneClient) Loom project. Build them directly,
+// not via Stonecutter.

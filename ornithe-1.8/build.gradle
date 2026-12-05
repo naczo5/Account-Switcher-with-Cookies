@@ -1,0 +1,66 @@
+plugins {
+    id 'fabric-loom' version '1.17.4'
+    id 'ploceus' version '1.17.9'
+}
+
+group = 'ru.vidtu.ias'
+version = '3.5.0+1.8.9-oneclient'
+
+base {
+    archivesName = 'CookieIAS'
+}
+
+// OneClient uses Calamus Gen 2 intermediaries; Ploceus defaults to Gen 1.
+ploceus {
+    setIntermediaryGeneration(2)
+}
+
+loom {
+    accessWidenerPath = file('src/main/resources/ias.accesswidener')
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.8.9'
+    mappings ploceus.featherMappings('2')
+    modImplementation 'net.fabricmc:fabric-loader:0.20.1'
+}
+
+task copyHypixelSources(type: Copy) {
+    from('../src/_legacy/_shared') {
+        include 'ru/vidtu/ias/auth/hypixel/**'
+        include 'ru/vidtu/ias/auth/localts/**'
+    }
+    into 'build/generated-sources/ias-shared'
+}
+
+sourceSets.main.java.srcDir '../src/1.8.9-shared/java'
+sourceSets.main.java.srcDir 'build/generated-sources/ias-shared'
+compileJava.dependsOn copyHypixelSources
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    // options.release already pins the language level and the API level, so the
+    // jar stays Java 8 bytecode (major version 52) on the JDK 21 toolchain.
+    options.encoding = 'UTF-8'
+    options.release = 8
+}
+
+jar {
+    // 1.8.9 looks up "en_US.lang", the sources ship the lower case names.
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(sourceSets.main.output.resourcesDir) {
+        include 'assets/ias/lang/*_*.lang'
+        rename { String name ->
+            def matcher = (name =~ /^([a-z]{2})_([a-z]{2})\.lang$/)
+            matcher.matches() ? "${matcher.group(1)}_${matcher.group(2).toUpperCase()}.lang" : name
+        }
+    }
+    from(file('../LICENSE'))
+    from(file('../NOTICE'))
+}

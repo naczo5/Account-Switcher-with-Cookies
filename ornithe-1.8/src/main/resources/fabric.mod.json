@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "ias",
+  "version": "${version}",
+  "name": "In-Game Account Switcher with Cookies",
+  "description": "Allows you to change which account you are signed in to in-game without restarting Minecraft. Supports Localts/cookie alt import.",
+  "authors": ["naczo5", "The_Fireplace", "The_BrainStone", "VidTu", "xCheezie"],
+  "contributors": ["deFENCE_(aka MRebhan)", "Elvm", "antlmao1337", "SlowlyTz"],
+  "license": "LGPL-3.0",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["the_fireplace.ias.IAS"]
+  },
+  "mixins": ["ias.mixins.json"],
+  "accessWidener": "ias.accesswidener",
+  "icon": "iaslogo.png",
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "minecraft": "1.8.9"
+  }
+}

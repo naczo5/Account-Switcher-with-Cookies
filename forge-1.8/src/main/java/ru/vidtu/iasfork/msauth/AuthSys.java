@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.lwjgl.Sys;
 
@@ -26,18 +27,34 @@ public class AuthSys {
 	private static final Gson gson = new Gson();
 	private static volatile HttpServer srv;
 	private static final Object START_LOCK = new Object();
+	/** Invalidates in-flight auth threads; bumped by every start(), stop() and stopOwned(). */
+	private static final AtomicLong SESSIONS = new AtomicLong();
 
 	public static Gson gson() {
 		return gson;
 	}
     public static void start(MSAuthScreen gui) {
+    	final long session = SESSIONS.incrementAndGet();
     	String done = "<html><body><h1>" + I18n.format("ias.msauth.canclosenow") + "</h1></body></html>";
     	new Thread(() -> {
-    		synchronized (START_LOCK) {
-     		try {
-     			if (srv != null) return;
-     			gui.setState("ias.msauth.waiting");
-     			if (!HttpTools.ping("http://minecraft.net")) throw new MicrosoftAuthException("No intenet connection");
+    		try {
+    			if (srv != null) {
+    				// A live listener from a newer attempt makes this attempt stale;
+    				// one left behind by a dead session is reclaimed, not blocking the port.
+    				synchronized (START_LOCK) {
+    					if (!isActive(session)) return;
+    					stopServer();
+    				}
+    			}
+    			gui.setState("ias.msauth.waiting");
+    			// Network I/O stays outside START_LOCK: closing the screen calls stop()
+    			// on the game thread, which must not wait for the connectivity probe.
+    			if (!HttpTools.ping("http://minecraft.net")) throw new MicrosoftAuthException("No intenet connection");
+    			if (!isActive(session)) return;
+    			synchronized (START_LOCK) {
+    				if (!isActive(session)) return;
+    				if (srv != null)
+    					stopServer(); // listener from a stale session that never cleaned up
          		try {
          			srv = HttpServer.create(new InetSocketAddress(59125), 0);
          		} catch (java.net.BindException busy) {
@@ -72,10 +89,18 @@ public class AuthSys {
     							gui.error("Unexpected error: " + t.toString());
     						}
     					}
-    					stop();
+    					stopOwned(session);
     				}
     			});
             	srv.start();
+    				// A start() can run while the port is being bound: hand the port back
+    				// instead of leaving the retry with a listener it does not own.
+    				if (!isActive(session)) {
+    					stopServer();
+    					return;
+    				}
+    			}
+    			if (!isActive(session)) return;
             	Sys.openURL("https://login.live.com/oauth20_authorize.srf" +
                         "?client_id=54fd49e4-2103-4044-9603-2b028c814ec3" +
                         "&response_type=code" +
@@ -89,21 +114,47 @@ public class AuthSys {
 					gui.error("Unexpected error: " + t.toString());
 					t.printStackTrace();
 				}
-        		stop();
+        		stopOwned(session);
         	}
-    		}
     	}, "Auth Thread").start();
     }
     
+    /**
+     * Screen closed or user cancelled: always tears down whatever is live, whoever started it.
+     */
     public static void stop() {
+    	SESSIONS.incrementAndGet();
     	synchronized (START_LOCK) {
-     	try {
-     		if (srv != null) {
-     			srv.stop(0);
-     			srv = null;
-     		}
-     	} catch (Throwable t) {}
+    		stopServer();
     	}
+    }
+
+    /**
+     * Worker-side cleanup of {@code session} only. A cancelled attempt whose connectivity
+     * probe is still in flight must not retire or shut down the listener that the retry
+     * already started, so it retires its own token and no-ops once a newer session owns
+     * the state.
+     */
+    private static void stopOwned(long session) {
+    	synchronized (START_LOCK) {
+    		// Compare-and-set from our own token: never skips over a newer start().
+    		if (!SESSIONS.compareAndSet(session, session + 1)) return;
+    		stopServer();
+    	}
+    }
+
+    /** Stops and clears the callback listener. The caller holds {@link #START_LOCK}. */
+    private static void stopServer() {
+    	try {
+    		if (srv != null) {
+    			srv.stop(0);
+    			srv = null;
+    		}
+    	} catch (Throwable t) {}
+    }
+
+    private static boolean isActive(long session) {
+        return SESSIONS.get() == session;
     }
 
     private static void accessTokenStep(String code, MSAuthScreen gui) throws Throwable {

@@ -45,6 +45,11 @@ import java.util.Set;
 
 /**
  * Crypt with "hardware ID".
+ * <p>
+ * Upstream IAS local storage encryption: environment variables, system properties,
+ * and local MAC addresses are hashed strictly on the local machine to derive an AES key
+ * for saved account credentials on disk. None of these values are logged or transmitted
+ * over the network.
  *
  * @author VidTu
  */

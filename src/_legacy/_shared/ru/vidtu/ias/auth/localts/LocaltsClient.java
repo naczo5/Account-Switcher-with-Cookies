@@ -49,6 +49,8 @@ import java.util.UUID;
  * <p>
  * Supports querying user profile/balance, browsing products, purchasing items with credits,
  * querying order history, retrieving packaged account tokens/cookies, and submitting replacements.
+ * Requests are only sent to {@link #baseUrl} when the user configures a Localts API key and
+ * explicitly opens or uses Localts features; nothing runs in the background.
  * Built with standard Java 8 HttpURLConnection for compatibility with both modern Fabric and Forge 1.8.9.
  *
  * @author VidTu
@@ -67,7 +69,7 @@ public final class LocaltsClient {
     /**
      * Browser-like User-Agent to avoid generic automated client blocks.
      */
-    public static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 CookieIAS/3.4.6";
+    public static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 CookieIAS/3.5.0";
 
     private final String apiKey;
     private final String baseUrl;
