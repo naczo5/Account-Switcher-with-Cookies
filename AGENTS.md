@@ -112,7 +112,7 @@ Always compile **26.3, 26.2, and 1.21.11** after touching shared/modern code; th
 
 ## Versioning and release
 
-- Version: `gradle.properties` → `version=3.5.0`.
+- Version: `gradle.properties` → `version=3.5.1`.
 - Also update when bumping:
   - `README.md` and `README.zh-CN.md` artifact names.
   - `forge-1.8/build.gradle` (`version = '<version>+1.8.9-forge'`).
@@ -122,7 +122,7 @@ Always compile **26.3, 26.2, and 1.21.11** after touching shared/modern code; th
 - CI:
   - `.github/workflows/main.yml` builds modern + parser tests + Forge 1.8.9 + Ornithe 1.8.9 on pushes to `main`.
   - `.github/workflows/build.yml` builds modern + Ornithe 1.8.9 on branches and pull requests.
-  - `.github/workflows/release.yml` builds and publishes on tag pushes (`v*`, `*-pre*`, `*.*.*`) or via `workflow_dispatch` with `tag_name`, `prerelease`, and `draft` inputs.
+  - `.github/workflows/release.yml` builds and creates a **draft** GitHub release on tag pushes (`v*`, `*-pre*`, `*.*.*`) or via `workflow_dispatch` with `tag_name` and `prerelease` inputs (never publishes live).
 - A draft release can be created with the version tag and all five jars:
   - modern: `build/libs/CookieIAS-<version>+{26.3,26.2,1.21.11}-fabric.jar`
   - legacy: `forge-1.8/build/libs/CookieIAS-<version>+1.8.9-forge.jar`
@@ -148,3 +148,4 @@ Always compile **26.3, 26.2, and 1.21.11** after touching shared/modern code; th
 - Modern skip/cancellation stops auth between stages, but one HTTP request already in flight may finish (bounded by the 15 s timeout).
 - 1.8.9 skip interrupts worker sleeps and is checked between dump records, but an in-flight blocking HTTP request finishes before the account is discarded (bounded by 15 s per request).
 - File imports are file-level jobs: a dump containing several accounts counts as one job and can produce several imported accounts. Use Localts payloads for per-account progress.
+- Shared `.iasx` merging between Forge 1.8.9 and Ornithe 1.8.9 is intentionally additive-only, so an account deleted in one simultaneously open client can be re-adopted when the other open client saves.

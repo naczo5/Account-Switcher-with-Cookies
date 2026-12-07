@@ -9,19 +9,14 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag (e.g. 3.4.0-pre2)'
-        required: false
+        description: 'Release Tag (e.g. 3.5.1)'
+        required: true
         type: string
       prerelease:
         description: 'Mark as Pre-release'
         required: true
         type: boolean
         default: true
-      draft:
-        description: 'Mark as Draft'
-        required: true
-        type: boolean
-        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -29,16 +24,27 @@ concurrency:
 
 jobs:
   release:
-    name: 'Build & Publish Release'
+    name: 'Build & Create Draft Release'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
     permissions:
       contents: write
 
     steps:
+      - name: 'Validate Manual Dispatch Tag'
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG_NAME: ${{ inputs.tag_name }}
+        run: |
+          if [ -z "$TAG_NAME" ]; then
+            echo "::error::workflow_dispatch requires a tag_name; refusing to build the default branch HEAD."
+            exit 1
+          fi
+
       - name: 'Checkout'
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag_name || github.ref }}
           fetch-depth: 0
 
       - name: 'Setup JDK 8 (Forge 1.8.9)'
@@ -52,6 +58,12 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: 'Setup JDK 25 (Modern Fabric)'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '25'
 
       - name: 'Setup Gradle'
         uses: gradle/actions/setup-gradle@v3
@@ -87,11 +99,11 @@ jobs:
           echo "Collected Jars:"
           ls -lh release-assets/
 
-      - name: 'Publish GitHub Release'
+      - name: 'Create Draft GitHub Release'
         uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*.jar
           tag_name: ${{ inputs.tag_name || github.ref_name }}
-          prerelease: ${{ inputs.prerelease || contains(github.ref_name, 'pre') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') }}
-          draft: ${{ inputs.draft || false }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || (github.event_name != 'workflow_dispatch' && (contains(github.ref_name, 'pre') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha'))) }}
+          draft: true
           generate_release_notes: true

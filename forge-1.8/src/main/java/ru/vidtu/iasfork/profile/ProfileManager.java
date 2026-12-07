@@ -29,7 +29,12 @@ public final class ProfileManager {
         String refreshToken = data.cookieRefreshToken();
         if (refreshToken != null && !refreshToken.trim().isEmpty()) {
             CookieAuth.MinecraftProfile profile = CookieAuth.profileFromRefreshToken(refreshToken);
-            data.updateCookieTokens(profile.token, profile.refreshToken, profile.uuid, profile.name);
+            // The rotated tokens land in an entry that Config.save() may serialize from a
+            // worker thread, so the write shares the alt list monitor. save() stays outside
+            // it: the merge takes Config.class, then the pairs list, then altList.
+            synchronized (com.github.mrebhan.ingameaccountswitcher.tools.alt.AltDatabase.getInstance().getAlts()) {
+                data.updateCookieTokens(profile.token, profile.refreshToken, profile.uuid, profile.name);
+            }
             com.github.mrebhan.ingameaccountswitcher.tools.Config.save();
             return profile.token;
         }

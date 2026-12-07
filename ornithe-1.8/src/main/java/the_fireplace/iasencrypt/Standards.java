@@ -7,6 +7,8 @@ import net.minecraft.client.Minecraft;
 import the_fireplace.ias.account.ExtendedAccountData;
 
 import java.io.*;
+import java.lang.management.ManagementFactory;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.DosFileAttributeView;
@@ -25,38 +27,74 @@ public final class Standards {
 	public static final String cfgn = ".iasx";
 	public static final String pwdn = ".iasp";
 
-	public static String getPassword(){
+	private static final String TMP_SUFFIX = ".tmp" + ManagementFactory.getRuntimeMXBean().getName().split("@")[0];
+	private static String cachedPassword;
+	private static String cachedPasswordFolder;
+
+	public static synchronized String getPassword(){
 		File passwordFile = new File(IASFOLDER, pwdn);
-		if(passwordFile.exists()){
-			String pass;
-			try {
-				ObjectInputStream stream = new ObjectInputStream(new FileInputStream(passwordFile));
-				pass = (String) stream.readObject();
-				stream.close();
-			} catch (IOException | ClassNotFoundException e) {
-				throw new RuntimeException(e);
-			}
-			return pass;
-		}else{
-			String newPass = EncryptionTools.generatePassword();
-			try {
-				ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(passwordFile));
-				out.writeObject(newPass);
-				out.close();
-			} catch (IOException e) {
-				throw new RuntimeException(e);
-			}
-			try{
-				Path file = passwordFile.toPath();
-				DosFileAttributes attr = Files.readAttributes(file, DosFileAttributes.class);
-				DosFileAttributeView view = Files.getFileAttributeView(file, DosFileAttributeView.class);
-				if(!attr.isHidden())
-					view.setHidden(true);
-			}catch(Exception e){
-				e.printStackTrace();
-			}
-			return newPass;
+		// Keyed on the absolute path because updateFolder() points IASFOLDER at the
+		// game directory during startup; every later encode/decode reuses the key
+		// kept in memory instead of deserializing the file again.
+		String folder = passwordFile.getAbsolutePath();
+		if(cachedPassword != null && folder.equals(cachedPasswordFolder))
+			return cachedPassword;
+		cachedPassword = passwordFile.exists() ? readPassword(passwordFile) : createPassword(passwordFile);
+		cachedPasswordFolder = folder;
+		return cachedPassword;
+	}
+
+	private static String readPassword(File passwordFile){
+		try (ObjectInputStream stream = new ObjectInputStream(new FileInputStream(passwordFile))) {
+			return (String) stream.readObject();
+		} catch (IOException | ClassNotFoundException e) {
+			throw new RuntimeException(e);
 		}
+	}
+
+	/**
+	 * Generates the local key and installs it without replacing a key another
+	 * process already stored. The key is written to a PID-suffixed temp file next
+	 * to {@code .iasp} and moved into place; two clients starting together then
+	 * share the winning key instead of each encrypting with its own.
+	 */
+	private static String createPassword(File passwordFile){
+		String newPass = EncryptionTools.generatePassword();
+		File temp = new File(passwordFile.getPath() + TMP_SUFFIX);
+		try {
+			try (ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(temp))) {
+				out.writeObject(newPass);
+			}
+			try {
+				// Hard-link atomically fails with FileAlreadyExistsException on both POSIX
+				// and Windows if another client already created .iasp; ATOMIC_MOVE would
+				// silently overwrite on POSIX rename(2).
+				Files.createLink(passwordFile.toPath(), temp.toPath());
+				temp.delete();
+			} catch (FileAlreadyExistsException e) {
+				throw e;
+			} catch (UnsupportedOperationException | IOException e) {
+				Files.move(temp.toPath(), passwordFile.toPath());
+			}
+		} catch (FileAlreadyExistsException e) {
+			// Another process created the key first, and the stored accounts are
+			// encrypted with that one.
+			temp.delete();
+			return readPassword(passwordFile);
+		} catch (IOException e) {
+			temp.delete();
+			throw new RuntimeException(e);
+		}
+		try{
+			Path file = passwordFile.toPath();
+			DosFileAttributes attr = Files.readAttributes(file, DosFileAttributes.class);
+			DosFileAttributeView view = Files.getFileAttributeView(file, DosFileAttributeView.class);
+			if(!attr.isHidden())
+				view.setHidden(true);
+		}catch(Exception e){
+			e.printStackTrace();
+		}
+		return newPass;
 	}
 
 	public static void updateFolder(){

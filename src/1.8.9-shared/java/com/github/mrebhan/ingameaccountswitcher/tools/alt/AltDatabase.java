@@ -28,7 +28,7 @@ public class AltDatabase implements Serializable {
 		Config.getInstance().setKey("altaccounts", instance);
 	}
 
-	public static AltDatabase getInstance() {
+	public static synchronized AltDatabase getInstance() {
 		loadFromConfig();
 		if (instance == null) {
 			instance = new AltDatabase();

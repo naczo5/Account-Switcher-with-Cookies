@@ -72,6 +72,7 @@ ias.msauth.error.gamenotowned=This account doesn't own the game.
 ias.msauth.error.noxbox=This account doesn't have Minecraft account linked.
 ias.msauth.error.revoked=Authorization cancelled.
 ias.msauth.error.portBusy=Login port 59125 is busy. Close the other login window and try again.
+ias.msauth.error.state=Invalid OAuth state.
 ias.add.cookie=Import Cookie
 ias.cookie=Cookie / Token Import
 ias.cookie.selected=%s cookie files selected

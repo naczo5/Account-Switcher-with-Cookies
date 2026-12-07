@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'ru.vidtu.ias'
-version = '3.5.0+1.8.9-oneclient'
+version = '3.5.1+1.8.9-oneclient'
 
 base {
     archivesName = 'CookieIAS'

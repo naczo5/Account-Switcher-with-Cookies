@@ -2,9 +2,15 @@ package ru.vidtu.iasfork.msauth;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UnsupportedEncodingException;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -25,6 +31,7 @@ import the_fireplace.ias.tools.HttpTools;
 
 public class AuthSys {
 	private static final Gson gson = new Gson();
+	private static final SecureRandom RANDOM = new SecureRandom();
 	private static volatile HttpServer srv;
 	private static final Object START_LOCK = new Object();
 	/** Invalidates in-flight auth threads; bumped by every start(), stop() and stopOwned(). */
@@ -35,6 +42,7 @@ public class AuthSys {
 	}
     public static void start(MSAuthScreen gui) {
     	final long session = SESSIONS.incrementAndGet();
+    	final String state = randomState();
     	String done = "<html><body><h1>" + I18n.format("ias.msauth.canclosenow") + "</h1></body></html>";
     	new Thread(() -> {
     		try {
@@ -60,38 +68,58 @@ public class AuthSys {
          		} catch (java.net.BindException busy) {
          			throw new MicrosoftAuthException(I18n.format("ias.msauth.error.portBusy"));
          		}
-            	srv.createContext("/", new HttpHandler() {
-    				public void handle(HttpExchange exchange) throws IOException {
-    					try {
-    						gui.setState("ias.msauth.gettingtoken");
-    						byte[] b = done.getBytes(StandardCharsets.UTF_8);
-    						exchange.getResponseHeaders().put("Content-Type", Arrays.asList("text/html; charset=UTF-8"));
-    						exchange.sendResponseHeaders(200, b.length);
-    						OutputStream os = exchange.getResponseBody();
-    						os.write(b);
-    						os.flush();
-    						os.close();
-    						String s = exchange.getRequestURI().getQuery();
-    						if (s == null) {
-    							gui.error("query=null");
-    						} else if (s.startsWith("code=")) {
-    							accessTokenStep(s.replace("code=", ""), gui);
-    						} else if (s.equals("error=access_denied&error_description=The user has denied access to the scope requested by the client application.")) {
-    							gui.error(I18n.format("ias.msauth.error.revoked"));
-    						} else {
-    							gui.error(s);
-    						}
-    					} catch (Throwable t) {
-    						if (t instanceof MicrosoftAuthException) {
-    							gui.error(t.getLocalizedMessage());
-    						} else {
-    							t.printStackTrace();
-    							gui.error("Unexpected error: " + t.toString());
-    						}
-    					}
-    					stopOwned(session);
-    				}
-    			});
+			srv.createContext("/", new HttpHandler() {
+				public void handle(HttpExchange exchange) throws IOException {
+					// Loopback only, and only the callback root: a port scan or a favicon
+					// request must not consume the single authorization attempt.
+					if (exchange.getRemoteAddress() == null
+							|| exchange.getRemoteAddress().getAddress() == null
+							|| !exchange.getRemoteAddress().getAddress().isLoopbackAddress()) {
+						exchange.sendResponseHeaders(403, -1);
+						exchange.close();
+						return;
+					}
+					if (!"/".equals(exchange.getRequestURI().getPath())) {
+						exchange.sendResponseHeaders(404, -1);
+						exchange.close();
+						return;
+					}
+					try {
+						gui.setState("ias.msauth.gettingtoken");
+						byte[] b = done.getBytes(StandardCharsets.UTF_8);
+						exchange.getResponseHeaders().put("Content-Type", Arrays.asList("text/html; charset=UTF-8"));
+						exchange.sendResponseHeaders(200, b.length);
+						OutputStream os = exchange.getResponseBody();
+						os.write(b);
+						os.flush();
+						os.close();
+						String rawQuery = exchange.getRequestURI().getRawQuery();
+						Map<String, String> query = parseQuery(rawQuery);
+						String code = query.get("code");
+						if (code == null) {
+							if ("access_denied".equals(query.get("error"))) {
+								gui.error(I18n.format("ias.msauth.error.revoked"));
+							} else if (rawQuery == null) {
+								gui.error("query=null");
+							} else {
+								gui.error(rawQuery);
+							}
+						} else if (!stateMatches(state, query.get("state"))) {
+							gui.error(I18n.format("ias.msauth.error.state"));
+						} else {
+							accessTokenStep(code, gui);
+						}
+					} catch (Throwable t) {
+						if (t instanceof MicrosoftAuthException) {
+							gui.error(t.getLocalizedMessage());
+						} else {
+							t.printStackTrace();
+							gui.error("Unexpected error: " + t.toString());
+						}
+					}
+					stopOwned(session);
+				}
+			});
             	srv.start();
     				// A start() can run while the port is being bound: hand the port back
     				// instead of leaving the retry with a listener it does not own.
@@ -106,7 +134,8 @@ public class AuthSys {
                         "&response_type=code" +
                         "&scope=XboxLive.signin%20XboxLive.offline_access" +
                         "&redirect_uri=http://localhost:59125" +
-                        "&prompt=consent");
+                        "&prompt=consent" +
+                        "&state=" + URLEncoder.encode(state, "UTF-8"));
         	} catch (Throwable t) {
         		if (t instanceof MicrosoftAuthException) {
 					gui.error(t.getLocalizedMessage());
@@ -155,6 +184,40 @@ public class AuthSys {
 
     private static boolean isActive(long session) {
         return SESSIONS.get() == session;
+    }
+
+    /**
+     * A fresh random state per authorization attempt. {@link SecureRandom} keeps it
+     * unpredictable, so a page that guesses the callback URL cannot inject a code.
+     */
+    private static String randomState() {
+        byte[] bytes = new byte[24];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /** Constant-time compare: the mismatch path must not leak the expected state. */
+    private static boolean stateMatches(String expected, String actual) {
+        if (expected == null || actual == null) return false;
+        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                actual.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Splits a raw query into decoded pairs. Comparing the whole string does not work
+     * once {@code state} rides along with {@code code}, and {@code code} is URL-encoded.
+     */
+    private static Map<String, String> parseQuery(String rawQuery) throws UnsupportedEncodingException {
+        Map<String, String> params = new HashMap<>();
+        if (rawQuery == null || rawQuery.isEmpty()) return params;
+        for (String pair : rawQuery.split("&")) {
+            if (pair.isEmpty()) continue;
+            int eq = pair.indexOf('=');
+            String key = eq < 0 ? pair : pair.substring(0, eq);
+            String value = eq < 0 ? "" : pair.substring(eq + 1);
+            params.put(URLDecoder.decode(key, "UTF-8"), URLDecoder.decode(value, "UTF-8"));
+        }
+        return params;
     }
 
     private static void accessTokenStep(String code, MSAuthScreen gui) throws Throwable {

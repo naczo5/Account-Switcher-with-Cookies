@@ -19,8 +19,8 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>
 
-# This script helps me publish IAS effortlessly onto GitHub,
-# Modrinth, CurseForge, and Discord. It does the following:
+# This script helps upload IAS as a draft onto GitHub and Modrinth.
+# It does the following:
 #
 # 1.  Checks that all required (CLI) tools are installed.
 # 2.  Extracts the actual mod version from 'gradle.properties'.
@@ -34,8 +34,6 @@
 # 5.  Sources the authentication tokens from the environment.
 #     - GitHub token is sourced from UPLOAD_GITHUB_TOKEN.
 #     - Modrinth token is sourced from UPLOAD_MODRINTH_TOKEN.
-#     - CurseForge token is sourced from UPLOAD_CURSEFORGE_TOKEN.
-#     - Discord webhook URL is sourced from UPLOAD_DISCORD_WEBHOOK.
 #     - Additional sourcing is done by executing 'dev/.env' file. It is
 #       an optional Git-ignored shell script, you can paste tokens
 #       as-is or do custom sourcing (like from a password manager).
@@ -45,131 +43,23 @@
 #     appear the same as they do on GitHub. (e.g., adds the issue/PR hyperlinks,
 #     "Full Changelog" Git tag comparisons on GitHub hyperlinks and more)
 # 9.  Shows the changelog and asks for the final confirmation.
-# 10. Publishes to GitHub. (In multiple steps to support Immutable Releases)
+# 10. Uploads to GitHub as a Draft. (In multiple steps to support Immutable Releases)
 #     - Creates a Draft release, attaches all metadata but files. (mutable)
 #     - Attaches the file assets to the release.
-#     - Publishes it, making it immutable.
-# 11. Uploads to Modrinth.
-# 12. Uploads to CurseForge.
-#     - Funny part: Uploading might fail, because CurseForge API(!) endpoint
-#       designed for CI/CD and programmatic access in general might show a
-#       Cloudflare Turnstile CAPTCHA page. If that happens, it will ask user
-#       if they wanna do a "shady tactic", that is, use a Chromium/Chrome
-#       browser to solve the antibot challenge and retrieve the "clearance"
-#       cookie to attempt a second upload pretending to be a human.
-#     - The process is fully automated (including navigating to the CAPTCHA
-#       page, extracting the cookies, closing the browser), except the CAPTCHA
-#       solving, although it might solve on it self via Cloudflare magic.
-# 13. Notifies via the webhook on Discord.
+#     - Leaves the release as a Draft so publishing to public is manual.
+# 11. Uploads to Modrinth as a Draft ("status":"draft").
+# 12. CurseForge & Discord steps are disabled (neither supports a draft state).
 #
 # This script is adapted from the GitHub:VidTu/Ksyxis repository.
 #
 # Required CLI tools:
 #  cat cut curl grep jq mktemp sed sh tr
-# Additional required CLI tools for shady CurseForge tactic:
-#  kill mkfifo websocat (+ ANY of the Chromium-alike browsers: chromium
-#  ungoogled-chromium chrome google-chrome brave-browser microsoft-edge)
 #
 # Any POSIX shell should work, no bash-isms used (intentionally). The script
 # should be system-agnostic, but was tested with MinGW (Windows) and Debian.
 
 # Fail on error, fail on unbound variable, pipefail mode.
 set -euo pipefail
-
-# This function downloads and opens the Chromium browser (yes, you read
-# that right), in case CurseForge's API(!!!) endpoint returns a Cloudflare
-# Turnstile anti-bot page. I have NO idea who put TURNSTILE ONTO AN API
-# ENDPOINT, but here we are. After challenge is passed, cookies from the
-# Chromium are extracted and used to obtain clearance from the Cloudflare.
-upload_curseforge_clearance() {
-    # :boar: :closed_lock_with_key:
-    echo '>>>>> SHADY MODE ENABLED <<<<<'
-
-    # Test the shady tools.
-    echo 'Checking shady tools...'
-    UPLOAD_CURSEFORGE_SHADY_TOOLS='kill mkfifo websocat'
-    UPLOAD_CURSEFORGE_SHADY_BROWSERS='chromium ungoogled-chromium chrome google-chrome brave-browser microsoft-edge'
-    for UPLOAD_CURSEFORGE_SHADY_TOOL in $UPLOAD_CURSEFORGE_SHADY_TOOLS; do
-        command -v "${UPLOAD_CURSEFORGE_SHADY_TOOL}" >/dev/null || { echo "ERROR: Missing command '${UPLOAD_CURSEFORGE_SHADY_TOOL}'. All needed shady tools: ${UPLOAD_CURSEFORGE_SHADY_TOOLS} (plus any Chromium-alike browser at your choice: ${UPLOAD_CURSEFORGE_SHADY_BROWSERS})"; exit 1; }
-    done
-    for UPLOAD_CURSEFORGE_SHADY_BROWSER in $UPLOAD_CURSEFORGE_SHADY_BROWSERS; do
-        command -v "${UPLOAD_CURSEFORGE_SHADY_BROWSER}" >/dev/null && UPLOAD_CURSEFORGE_SHADY_CHROME="${UPLOAD_CURSEFORGE_SHADY_BROWSER}" && echo "Will use '${UPLOAD_CURSEFORGE_SHADY_BROWSER}' as Chromium-alike browser." && break
-    done
-    if [ -z "${UPLOAD_CURSEFORGE_SHADY_CHROME:-}" ]; then
-        echo "ERROR: Missing some Chromium-alike browser. All needed shady tools: ${UPLOAD_CURSEFORGE_SHADY_TOOLS}. (plus any Chromium-alike browser at your choice: ${UPLOAD_CURSEFORGE_SHADY_BROWSERS})"
-        exit 1
-    fi
-    echo 'Found all needed shady tools.'
-
-    # Create a temporary working directory.
-    echo 'Creating a working directory...'
-    UPLOAD_CURSEFORGE_SHADY_DIR=$(mktemp -dt ias.upload-shady.XXXXXXX)
-    echo "Created a working directory: ${UPLOAD_CURSEFORGE_SHADY_DIR}"
-
-    # Launch Chromium.
-    echo 'Launching Chromium...'
-    "${UPLOAD_CURSEFORGE_SHADY_CHROME}" --app='http://0.0.0.0:0/' --window-size=1280,720 --user-data-dir="${UPLOAD_CURSEFORGE_SHADY_DIR}/data" --remote-debugging-port=9222 --incognito --guest --force-app-mode --disable-gpu --no-first-run --password-store=basic &
-    UPLOAD_CURSEFORGE_SHADY_ID1="${!}"
-    echo "Launched Chromium: ${UPLOAD_CURSEFORGE_SHADY_ID1}"
-
-    # Extract the socket data.
-    echo 'Extracting the debug endpoint...'
-    UPLOAD_CURSEFORGE_SHADY_ENDPOINT=$(curl --fail-with-body --retry 5 --retry-all-errors --max-time 30 'http://localhost:9222/json' | jq --raw-output '.[] | select(.type == "page") | .webSocketDebuggerUrl')
-    echo "Extracted the debug endpoint: ${UPLOAD_CURSEFORGE_SHADY_ENDPOINT}"
-
-    # Create helper FIFOs.
-    echo 'Creating helper FIFOs...'
-    UPLOAD_CURSEFORGE_SHADY_FIFO1="${UPLOAD_CURSEFORGE_SHADY_DIR}/fifo1"
-    UPLOAD_CURSEFORGE_SHADY_FIFO2="${UPLOAD_CURSEFORGE_SHADY_DIR}/fifo2"
-    mkfifo "${UPLOAD_CURSEFORGE_SHADY_FIFO1}"
-    mkfifo "${UPLOAD_CURSEFORGE_SHADY_FIFO2}"
-    echo "Created helper FIFOs: ${UPLOAD_CURSEFORGE_SHADY_FIFO1} ${UPLOAD_CURSEFORGE_SHADY_FIFO2}"
-
-    # Open a websocket.
-    echo 'Opening a websocket...'
-    echo '{"id":1,"method":"Page.enable"}
-{"id":2,"method":"Network.enable"}
-{"id":3,"method":"Page.navigate","params":{"url":"https://minecraft.curseforge.com/api/"}}' | websocat --no-close "${UPLOAD_CURSEFORGE_SHADY_ENDPOINT}" > "${UPLOAD_CURSEFORGE_SHADY_FIFO1}" &
-    UPLOAD_CURSEFORGE_SHADY_ID2="${!}"
-    echo "Opened a websocket: ${UPLOAD_CURSEFORGE_SHADY_ID2}"
-
-    # Start the data extractor.
-    echo 'Starting the data extractor...'
-    cat "${UPLOAD_CURSEFORGE_SHADY_FIFO1}" | jq --unbuffered --compact-output 'select(.method == "Network.requestWillBeSentExtraInfo") | select(.params?.headers?.cookie) | select(.params?.headers?.cookie | test("cf_clearance=")) | select(.params.headers.":method" == "GET") | .params.headers | with_entries(select(.key | startswith(":") | not))' > "${UPLOAD_CURSEFORGE_SHADY_FIFO2}" &
-    UPLOAD_CURSEFORGE_SHADY_ID3="${!}"
-    echo "Started the data extractor: ${UPLOAD_CURSEFORGE_SHADY_ID3}"
-
-    # Wait.
-    echo 'Waiting for challenge solution...'
-    UPLOAD_CURSEFORGE_SHADY_HEADERS=$(head -n1 "${UPLOAD_CURSEFORGE_SHADY_FIFO2}")
-    echo "Challenge solved: ${UPLOAD_CURSEFORGE_SHADY_HEADERS}"
-
-    # Kill the websocket.
-    echo 'Killing the websocket...'
-    kill -9 "${UPLOAD_CURSEFORGE_SHADY_ID2}" "${UPLOAD_CURSEFORGE_SHADY_ID3}" || true
-    echo 'Killed the websocket.'
-
-    # Close Chromium.
-    echo 'Closing Chromium...'
-    echo '{"id":4,"method":"Browser.close"}' | websocat --one-message "${UPLOAD_CURSEFORGE_SHADY_ENDPOINT}"
-    wait "${UPLOAD_CURSEFORGE_SHADY_ID1}" >/dev/null 2>&1 || true
-    echo 'Closed Chromium.'
-
-    # Clean the directory.
-    echo 'Cleaning the working directory...'
-    rm -rf -- "${UPLOAD_CURSEFORGE_SHADY_DIR}"
-    echo 'Cleaned the working directory.'
-
-    # Extract the User-Agent and Cookies.
-    echo 'Extracting headers...'
-    export UPLOAD_CURSEFORGE_SHADY_USER_AGENT=$(echo "${UPLOAD_CURSEFORGE_SHADY_HEADERS}" | jq --raw-output '."user-agent"')
-    export UPLOAD_CURSEFORGE_SHADY_COOKIE=$(echo "${UPLOAD_CURSEFORGE_SHADY_HEADERS}" | jq --raw-output '.cookie')
-    echo "Shady user agent: ${UPLOAD_CURSEFORGE_SHADY_USER_AGENT}"
-    echo "Shady cookie(s): ${UPLOAD_CURSEFORGE_SHADY_COOKIE}"
-
-    # Done.
-    echo '<<<<< SHADY MODE DISABLED >>>>>'
-}
 
 # Begin.
 echo 'NOTE: Uploading IAS...'
@@ -244,12 +134,10 @@ else
     echo "Missing '.env', not sourced."
 fi
 
-# Verify the tokens.
+# Verify the tokens (CurseForge and Discord are disabled to keep releases draft-only).
 echo 'Checking the tokens...'
 [ -z "${UPLOAD_GITHUB_SKIP:-}" ] && [ -z "${UPLOAD_GITHUB_TOKEN:-}" ] && echo "ERROR: Missing UPLOAD_GITHUB_TOKEN. Use '.env' file in 'dev' or your shell's environment variables." && exit 1
 [ -z "${UPLOAD_MODRINTH_SKIP:-}" ] && [ -z "${UPLOAD_MODRINTH_TOKEN:-}" ] && echo "ERROR: Missing UPLOAD_MODRINTH_TOKEN. Use '.env' file in 'dev' or your shell's environment variables." && exit 1
-[ -z "${UPLOAD_CURSEFORGE_SKIP:-}" ] && [ -z "${UPLOAD_CURSEFORGE_TOKEN:-}" ] && echo "ERROR: Missing UPLOAD_CURSEFORGE_TOKEN. Use '.env' file in 'dev' or your shell's environment variables." && exit 1
-[ -z "${UPLOAD_DISCORD_SKIP:-}" ] && [ -z "${UPLOAD_DISCORD_WEBHOOK:-}" ] && echo "ERROR: Missing UPLOAD_DISCORD_WEBHOOK. Use '.env' file in 'dev' or your shell's environment variables." && exit 1
 echo 'All tokens found.'
 
 # Create a temporary file for the changelog.
@@ -326,18 +214,13 @@ if [ -z "${UPLOAD_GITHUB_SKIP:-}" ]; then
         curl --fail-with-body --max-time 30 --retry 3 --request POST --header 'Content-Type: application/java-archive' --header "Authorization: Bearer ${UPLOAD_GITHUB_TOKEN}" --url-query "name=${UPLOAD_FILENAME}" --data-binary "@${UPLOAD_FILE}" "https://uploads.github.com/repos/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/releases/${UPLOAD_GITHUB_ID}/assets"
         echo 'Uploaded.'
     done
-    echo 'Uploaded files to the GitHub release draft.'
-
-    # Publish a GitHub release from the draft.
-    echo 'Publishing a GitHub release from the draft...'
-    curl --fail-with-body --max-time 30 --retry 3 --request PATCH --header 'Content-Type: application/json' --header "Authorization: Bearer ${UPLOAD_GITHUB_TOKEN}" --data-raw '{"draft":false}' "https://api.github.com/repos/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/releases/${UPLOAD_GITHUB_ID}"
-    echo 'Published a GitHub release from the draft.'
+    echo 'Uploaded files to the GitHub release draft. Leaving as Draft for manual publish.'
 fi
 
 # Skip Modrinth, if desired.
 if [ -z "${UPLOAD_MODRINTH_SKIP:-}" ]; then
-    # Create Modrinth releases.
-    echo 'Publishing Modrinth release...'
+    # Create Modrinth draft releases.
+    echo 'Uploading Modrinth draft release...'
     echo "${UPLOAD_FILES}" | while read -r UPLOAD_FILE; do
         # Extract data.
         UPLOAD_FILENAME=$(basename -- "${UPLOAD_FILE}")
@@ -360,87 +243,12 @@ if [ -z "${UPLOAD_MODRINTH_SKIP:-}" ]; then
         
         # Upload.
         echo "Uploading '${UPLOAD_FILENAME}'... (version: '${UPLOAD_MC}', loader: '${UPLOAD_TYPE}', supported versions: ${UPLOAD_MODRINTH_GAME_VERSIONS_JSON}, supported loaders: ${UPLOAD_MODRINTH_LOADERS_JSON}, dependencies: ${UPLOAD_MODRINTH_DEPENDENCIES_JSON})"
-        curl --fail-with-body --max-time 30 --retry 3 --request POST --header "Authorization: ${UPLOAD_MODRINTH_TOKEN}" --form-string "data={\"name\":${UPLOAD_MODRINTH_NAME_JSON},\"version_number\":${UPLOAD_MODRINTH_VERSION_JSON},\"changelog\":${UPLOAD_CHANGELOG_MODIFIED_JSON},\"dependencies\":${UPLOAD_MODRINTH_DEPENDENCIES_JSON},\"game_versions\":${UPLOAD_MODRINTH_GAME_VERSIONS_JSON},\"version_type\":\"${UPLOAD_VERSION_TYPE}\",\"loaders\":${UPLOAD_MODRINTH_LOADERS_JSON},\"featured\":false,\"status\":\"listed\",\"requested_status\":\"listed\",\"project_id\":\"cudtvDnd\",\"file_parts\":[\"${UPLOAD_FILENAME}\"],\"primary_file\":\"${UPLOAD_FILENAME}\"}" --form "${UPLOAD_FILENAME}=@${UPLOAD_FILE}" 'https://api.modrinth.com/v2/version'
+        curl --fail-with-body --max-time 30 --retry 3 --request POST --header "Authorization: ${UPLOAD_MODRINTH_TOKEN}" --form-string "data={\"name\":${UPLOAD_MODRINTH_NAME_JSON},\"version_number\":${UPLOAD_MODRINTH_VERSION_JSON},\"changelog\":${UPLOAD_CHANGELOG_MODIFIED_JSON},\"dependencies\":${UPLOAD_MODRINTH_DEPENDENCIES_JSON},\"game_versions\":${UPLOAD_MODRINTH_GAME_VERSIONS_JSON},\"version_type\":\"${UPLOAD_VERSION_TYPE}\",\"loaders\":${UPLOAD_MODRINTH_LOADERS_JSON},\"featured\":false,\"status\":\"draft\",\"requested_status\":\"draft\",\"project_id\":\"cudtvDnd\",\"file_parts\":[\"${UPLOAD_FILENAME}\"],\"primary_file\":\"${UPLOAD_FILENAME}\"}" --form "${UPLOAD_FILENAME}=@${UPLOAD_FILE}" 'https://api.modrinth.com/v2/version'
         echo 'Uploaded.'
     done
-    echo 'Published Modrinth releases.'
+    echo 'Uploaded Modrinth draft releases.'
 fi
 
-# Skip CurseForge, if desired.
-if [ -z "${UPLOAD_CURSEFORGE_SKIP:-}" ]; then
-    # Obtain CurseForge version IDs.
-    # Loader IDs (not obtained):
-    # - Fabric: 7499
-    # - Forge: 7498
-    # - NeoForge: 10150
-    # - Quilt: 9153
-    echo 'Obtaining CurseForge versions...'
-    UPLOAD_CURSEFORGE_VERSIONS=$(curl --fail-with-body --max-time 30 --retry 3 'https://api.curseforge.com/v1/minecraft/version' | jq '.data | map({key: .versionString, value: .gameVersionId}) | from_entries')
-    echo "Obtained CurseForge versions: ${UPLOAD_CURSEFORGE_VERSIONS}"
-
-    # Create CurseForge releases.
-    # Obtain versions:  | jq -r '.data.[] | .versionString + ": " + (.gameVersionId|tostring)'
-    echo 'Publishing CurseForge releases...'
-    echo "${UPLOAD_FILES}" | while read -r UPLOAD_FILE; do
-        # Extract data.
-        UPLOAD_FILENAME=$(basename -- "${UPLOAD_FILE}")
-        echo "Extracting data for '${UPLOAD_FILENAME}'..."
-        UPLOAD_ID=$(echo "${UPLOAD_FILENAME}" | sed -E 's/^.*\+(.*)\..*$/\1/g')
-        UPLOAD_MC=$(echo "${UPLOAD_ID}" | cut -d- -f1)
-        UPLOAD_TYPE=$(echo "${UPLOAD_ID}" | cut -d- -f2)
-        UPLOAD_CURSEFORGE_NAME="IAS ${UPLOAD_VERSION}+${UPLOAD_ID}"
-        UPLOAD_CURSEFORGE_NAME_JSON=$(echo "${UPLOAD_CURSEFORGE_NAME}" | jq --raw-input --compact-output)
-        if [ "${UPLOAD_TYPE}" == 'fabric' ]; then
-            UPLOAD_CURSEFORGE_GAME_VERSIONS_JSON="[$(echo "${UPLOAD_CURSEFORGE_VERSIONS}" | jq ".\"${UPLOAD_MC}\""),7499,9153]"
-        elif [ "${UPLOAD_TYPE}" == 'forge' ]; then
-            UPLOAD_CURSEFORGE_GAME_VERSIONS_JSON="[$(echo "${UPLOAD_CURSEFORGE_VERSIONS}" | jq ".\"${UPLOAD_MC}\""),7498]"
-        elif [ "${UPLOAD_TYPE}" == 'neoforge' ]; then
-            UPLOAD_CURSEFORGE_GAME_VERSIONS_JSON="[$(echo "${UPLOAD_CURSEFORGE_VERSIONS}" | jq ".\"${UPLOAD_MC}\""),10150]"
-        else
-            echo "ERROR: Unknown upload type: ${UPLOAD_TYPE}"
-            exit 1
-        fi
-
-        # Upload.
-        echo "Uploading '${UPLOAD_FILENAME}'... (version: '${UPLOAD_MC}', loader: '${UPLOAD_TYPE}', supported magic numbers: ${UPLOAD_CURSEFORGE_GAME_VERSIONS_JSON})"
-        if [ -n "${UPLOAD_CURSEFORGE_SHADY_USER_AGENT:-}" ] && [ -n "${UPLOAD_CURSEFORGE_SHADY_COOKIE:-}" ]; then
-            UPLOAD_CURSEFORGE_RESPONSE=$(curl --write-out '\n%{http_code}' --max-time 30 --retry 3 --request POST --header "User-Agent: ${UPLOAD_CURSEFORGE_SHADY_USER_AGENT}" --header "Cookie: ${UPLOAD_CURSEFORGE_SHADY_COOKIE}" --header "X-Api-Token: ${UPLOAD_CURSEFORGE_TOKEN}" --form-string "metadata={\"changelog\":${UPLOAD_CHANGELOG_MODIFIED_JSON},\"changelogType\":\"markdown\",\"displayName\":${UPLOAD_CURSEFORGE_NAME_JSON},\"gameVersions\":${UPLOAD_CURSEFORGE_GAME_VERSIONS_JSON},\"releaseType\":\"${UPLOAD_VERSION_TYPE}\"}" --form "file=@${UPLOAD_FILE}" 'https://minecraft.curseforge.com/api/projects/232676/upload-file')
-        else
-            UPLOAD_CURSEFORGE_RESPONSE=$(curl --write-out '\n%{http_code}' --max-time 30 --retry 3 --request POST --header "X-Api-Token: ${UPLOAD_CURSEFORGE_TOKEN}" --form-string "metadata={\"changelog\":${UPLOAD_CHANGELOG_MODIFIED_JSON},\"changelogType\":\"markdown\",\"displayName\":${UPLOAD_CURSEFORGE_NAME_JSON},\"gameVersions\":${UPLOAD_CURSEFORGE_GAME_VERSIONS_JSON},\"releaseType\":\"${UPLOAD_VERSION_TYPE}\"}" --form "file=@${UPLOAD_FILE}" 'https://minecraft.curseforge.com/api/projects/232676/upload-file')
-        fi
-        UPLOAD_CURSEFORGE_RESPONSE_CODE=$(echo "${UPLOAD_CURSEFORGE_RESPONSE}" | tail -n1)
-        UPLOAD_CURSEFORGE_RESPONSE_BODY=$(echo "${UPLOAD_CURSEFORGE_RESPONSE}" | head -n-1)
-        if [ "${UPLOAD_CURSEFORGE_RESPONSE_CODE}" -eq 403 ] && echo "${UPLOAD_CURSEFORGE_RESPONSE_BODY}" | grep -Fq 'challenges.cloudflare.com'; then
-            # CurseForge CloudFlare Turnstile kicked in.
-            echo 'CurseForge requires passing the bot check (lol) on the API endpoint (lmao).'
-
-            # Shady confirmation.
-            echo 'Will need to use a Chromium browser to pass the CAPTCHA. This is a shady tactic, proceed at your own risk. Press Enter to confirm, terminate (CTRL+C) to cancel.'
-            read -r _ < /dev/tty
-
-            # Get the clearance headers.
-            echo 'Attempting to get CurseForge clearance...'
-            upload_curseforge_clearance
-            echo 'Got CurseForge clearance.'
-
-            # Upload.
-            curl --fail-with-body --max-time 30 --retry 3 --request POST --header "User-Agent: ${UPLOAD_CURSEFORGE_SHADY_USER_AGENT}" --header "Cookie: ${UPLOAD_CURSEFORGE_SHADY_COOKIE}" --header "X-Api-Token: ${UPLOAD_CURSEFORGE_TOKEN}" --form-string "metadata={\"changelog\":${UPLOAD_CHANGELOG_MODIFIED_JSON},\"changelogType\":\"markdown\",\"displayName\":${UPLOAD_CURSEFORGE_NAME_JSON},\"gameVersions\":${UPLOAD_CURSEFORGE_GAME_VERSIONS_JSON},\"releaseType\":\"${UPLOAD_VERSION_TYPE}\"}" --form "file=@${UPLOAD_FILE}" 'https://minecraft.curseforge.com/api/projects/232676/upload-file'
-        elif [ "${UPLOAD_CURSEFORGE_RESPONSE_CODE}" -lt 200 ] || [ "${UPLOAD_CURSEFORGE_RESPONSE_CODE}" -ge 300 ]; then
-            echo "ERROR: Failed CurseForge upload: ${UPLOAD_CURSEFORGE_RESPONSE}"
-            exit 1
-        fi
-        echo 'Uploaded.'
-    done
-    echo 'Published CurseForge releases.'
-
-
-fi
-
-# Skip Discord, if desired.
-if [ -z "${UPLOAD_DISCORD_SKIP:-}" ]; then
-    # Notify via a Discord webhook notification.
-    echo 'Publishing a Discord webhook notification...'
-    UPLOAD_DISCORD_TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:00.000Z")
-    curl --fail-with-body --max-time 30 --retry 3 --request POST --header 'Content-Type: application/json' --data-raw "{\"embeds\":[{\"title\":${UPLOAD_NAME_JSON},\"description\":${UPLOAD_CHANGELOG_DISCORD_JSON},\"color\":16711680,\"fields\":[{\"name\":\"Download\",\"value\":\"<:modrinth:1495154733017595964> Modrinth: https://modrinth.com/mod/in-game-account-switcher\n<:curseforge:1495193223180718241> CurseForge: https://curseforge.com/minecraft/mc-mods/in-game-account-switcher\n<:github:1495153741412696216> GitHub: https://github.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/releases\"}],\"author\":{\"name\":\"VidTu\",\"url\":\"https://github.com/VidTu\",\"icon_url\":\"https://cdn.discordapp.com/avatars/339357082602176513/f82f8e810b31903775ed304d07319b1f.png?size=2048\"},\"footer\":{\"text\":\"In-Game Account Switcher: Allows you to change your account in-game.\",\"icon_url\":\"https://cdn.discordapp.com/avatars/1498995160153854073/2ea4851d7a6ff385559d560b6a0d2adb.png?size=2048\"},\"timestamp\":\"${UPLOAD_DISCORD_TIMESTAMP}\"}],\"components\":[{\"type\":1,\"components\":[{\"type\":2,\"style\":5,\"label\":\"Modrinth\",\"url\":\"https://modrinth.com/mod/in-game-account-switcher\",\"emoji\":{\"name\":\"modrinth\",\"id\":1495154733017595964}},{\"type\":2,\"style\":5,\"label\":\"CurseForge\",\"url\":\"https://curseforge.com/minecraft/mc-mods/in-game-account-switcher\",\"emoji\":{\"name\":\"curseforge\",\"id\":1495193223180718241}},{\"type\":2,\"style\":5,\"url\":\"https://github.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/releases\",\"label\":\"GitHub\",\"emoji\":{\"name\":\"github\",\"id\":1495153741412696216}}]}]}" "${UPLOAD_DISCORD_WEBHOOK}?with_components=true"
-    echo "Published a Discord webhook notification. !!! DON'T FORGET TO CLICK 'PUBLISH' ON IT. !!!"
-fi
+# CurseForge and Discord have no draft-only mode; keep releases strictly at draft.
+echo 'Skipping CurseForge upload (no draft-only mode; publish manually after going public).'
+echo 'Skipping Discord webhook notification (no draft-only mode; notify manually after going public).'
