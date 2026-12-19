@@ -43,10 +43,6 @@ public class ClientEvents {
             // image button can be hidden behind another mod's widgets.
             event.buttonList.add(new GuiButton(TEXT_BUTTON_ID, 8, 8, 90, 20, I18n.format("ias.accounts.button")));
         } else if (gui instanceof GuiMultiplayer) {
-            // OneClient inits a hidden multiplayer screen to harvest extra mod buttons.
-            if (Minecraft.getMinecraft().currentScreen != gui) {
-                return;
-            }
             event.buttonList.add(new GuiButtonWithImage(BUTTON_ID, gui.width / 2 + 158, gui.height - 30, 20, 20, ""));
         }
     }

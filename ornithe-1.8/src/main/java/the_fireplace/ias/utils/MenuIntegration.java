@@ -59,10 +59,6 @@ public final class MenuIntegration {
             screen.buttons.add(new ButtonWidget(TEXT_BUTTON_ID, 8, 8, 90, 20,
                     I18n.translate("ias.accounts.button")));
         } else if (screen instanceof MultiplayerScreen) {
-            // OneClient inits a hidden multiplayer screen to harvest extra mod buttons.
-            if (Minecraft.getInstance().screen != screen) {
-                return;
-            }
             screen.buttons.add(new GuiButtonWithImage(BUTTON_ID, screen.width / 2 + 158,
                     screen.height - 30, 20, 20, ""));
         }
