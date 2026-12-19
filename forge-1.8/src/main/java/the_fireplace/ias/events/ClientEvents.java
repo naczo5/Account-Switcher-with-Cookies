@@ -15,6 +15,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import the_fireplace.ias.IAS;
 import the_fireplace.ias.gui.GuiAccountSelector;
 import the_fireplace.ias.gui.GuiButtonWithImage;
+import the_fireplace.ias.input.ComposeTextInput;
 import the_fireplace.ias.input.OpenKeyInput;
 import the_fireplace.ias.tools.Reference;
 import the_fireplace.ias.utils.MainMenuScreens;
@@ -125,6 +126,9 @@ public class ClientEvents {
             return false;
         }
         if (screen != null && MainMenuScreens.blocksAccountSwitcherOpen(screen)) {
+            return false;
+        }
+        if (ComposeTextInput.isTyping()) {
             return false;
         }
         if (screen != null && hasFocusedTextField(screen)) {

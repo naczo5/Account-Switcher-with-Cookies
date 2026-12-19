@@ -9,6 +9,7 @@ import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.locale.I18n;
 import the_fireplace.ias.gui.GuiAccountSelector;
 import the_fireplace.ias.gui.GuiButtonWithImage;
+import the_fireplace.ias.input.ComposeTextInput;
 
 import java.lang.reflect.Field;
 
@@ -163,6 +164,9 @@ public final class MenuIntegration {
             return false;
         }
         if (screen != null && MainMenuScreens.blocksAccountSwitcherOpen(screen)) {
+            return false;
+        }
+        if (ComposeTextInput.isTyping()) {
             return false;
         }
         if (screen != null && hasFocusedTextField(screen)) {

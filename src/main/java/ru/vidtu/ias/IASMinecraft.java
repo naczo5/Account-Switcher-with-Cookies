@@ -41,6 +41,7 @@ import net.minecraft.client.gui.components.ImageButton;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.WidgetSprites;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.components.toasts.ToastManager;
@@ -190,11 +191,52 @@ public final class IASMinecraft {
         // Block known sub-menus (Mod Menu, settings, popups, etc.) but allow unknown main-menu screens.
         if (screen != null && MainMenuScreens.blocksAccountSwitcherOpen(screen)) return false;
         // Don't intercept the open key while typing in a text field.
-        if (screen != null) {
-            GuiEventListener focused = screen.getFocused();
-            if (focused instanceof EditBox || focused instanceof MultiLineEditBox) return false;
-        }
+        if (screen != null && isTextInputActive(screen)) return false;
         return true;
+    }
+
+    /**
+     * Whether a text field currently owns keyboard input, including OneClient/OneConfig
+     * Compose search bars that are not Minecraft {@link EditBox} widgets.
+     *
+     * @param screen Current screen
+     * @return {@code true} if the open key should be left for typing
+     */
+    private static boolean isTextInputActive(Screen screen) {
+        if (oneConfigTextInputTyping()) return true;
+        GuiEventListener focused = screen.getFocused();
+        while (focused != null) {
+            if (focused instanceof EditBox || focused instanceof MultiLineEditBox) return true;
+            String name = focused.getClass().getName();
+            if (name.contains("EditBox") || name.contains("TextField") || name.contains("TextInput")) return true;
+            if (!(focused instanceof ContainerEventHandler container)) break;
+            GuiEventListener nested = container.getFocused();
+            if (nested == focused) break;
+            focused = nested;
+        }
+        return false;
+    }
+
+    /**
+     * OneConfig tracks Compose text-field focus through {@code TextInputFocus.isTyping}.
+     * The class is absent on vanilla Fabric, so this is a reflective optional check.
+     *
+     * @return {@code true} if OneConfig reports that the player is typing
+     */
+    private static boolean oneConfigTextInputTyping() {
+        try {
+            Class<?> type = Class.forName("org.polyfrost.oneconfig.api.ui.v1.keybind.TextInputFocus");
+            java.lang.reflect.Method method = type.getMethod("isTyping");
+            Object value;
+            try {
+                value = method.invoke(null);
+            } catch (Throwable ignored) {
+                value = method.invoke(type.getField("INSTANCE").get(null));
+            }
+            return Boolean.TRUE.equals(value);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     /**
