@@ -9,6 +9,7 @@ import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.locale.I18n;
 import the_fireplace.ias.gui.GuiAccountSelector;
 import the_fireplace.ias.gui.GuiButtonWithImage;
+import the_fireplace.ias.input.ComposeTextInput;
 
 import java.lang.reflect.Field;
 
@@ -58,6 +59,10 @@ public final class MenuIntegration {
             screen.buttons.add(new ButtonWidget(TEXT_BUTTON_ID, 8, 8, 90, 20,
                     I18n.translate("ias.accounts.button")));
         } else if (screen instanceof MultiplayerScreen) {
+            // OneClient inits a hidden multiplayer screen to harvest extra mod buttons.
+            if (Minecraft.getInstance().screen != screen) {
+                return;
+            }
             screen.buttons.add(new GuiButtonWithImage(BUTTON_ID, screen.width / 2 + 158,
                     screen.height - 30, 20, 20, ""));
         }
@@ -163,6 +168,9 @@ public final class MenuIntegration {
             return false;
         }
         if (screen != null && MainMenuScreens.blocksAccountSwitcherOpen(screen)) {
+            return false;
+        }
+        if (ComposeTextInput.isTyping()) {
             return false;
         }
         if (screen != null && hasFocusedTextField(screen)) {

@@ -84,6 +84,16 @@ public final class JoinMultiplayerScreenMixin extends Screen {
         // Skip adding, if disabled.
         if (!IASConfig.serversButton) return;
 
+        // OneClient builds a hidden JoinMultiplayerScreen to harvest extra mod buttons
+        // and then draws those widgets as labeled toolbar buttons. Only add the icon
+        // when this screen is actually being shown.
+        if (this.minecraft == null) return;
+        //? if >=26.2 {
+        if (this.minecraft.gui.screen() != (Screen) (Object) this) return;
+        //?} else {
+        /*if (this.minecraft.screen != (Screen) (Object) this) return;
+        *///?}
+
         // Calculate the position.
         Integer x = Expression.parsePosition(IASConfig.serversButtonX, this.width, this.height);
         Integer y = Expression.parsePosition(IASConfig.serversButtonY, this.width, this.height);
