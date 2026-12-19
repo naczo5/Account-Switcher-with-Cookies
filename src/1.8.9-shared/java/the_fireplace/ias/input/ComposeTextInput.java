@@ -24,22 +24,37 @@ public final class ComposeTextInput {
             return false;
         }
         try {
-            if (isTyping == null) {
-                Class<?> type = Class.forName("org.polyfrost.oneconfig.api.ui.v1.keybind.TextInputFocus");
-                try {
-                    isTyping = type.getMethod("isTyping");
-                    instance = null;
-                    isTyping.invoke(null);
-                } catch (Throwable ignored) {
-                    instance = type.getField("INSTANCE").get(null);
-                    isTyping = type.getMethod("isTyping");
-                }
-                available = Boolean.TRUE;
+            if (isTyping == null && !resolve()) {
+                return false;
             }
             Object value = instance == null ? isTyping.invoke(null) : isTyping.invoke(instance);
             return Boolean.TRUE.equals(value);
         } catch (Throwable ignored) {
+            // Keep the resolved hook and retry on the next key press. A transient
+            // invoke failure must not disable the typing guard for the session.
+            return false;
+        }
+    }
+
+    private static boolean resolve() {
+        try {
+            Class<?> type = Class.forName("org.polyfrost.oneconfig.api.ui.v1.keybind.TextInputFocus");
+            try {
+                isTyping = type.getMethod("isTyping");
+                instance = null;
+                isTyping.invoke(null);
+            } catch (Throwable ignored) {
+                instance = type.getField("INSTANCE").get(null);
+                isTyping = type.getMethod("isTyping");
+            }
+            available = Boolean.TRUE;
+            return true;
+        } catch (ClassNotFoundException ignored) {
             available = Boolean.FALSE;
+            isTyping = null;
+            instance = null;
+            return false;
+        } catch (Throwable ignored) {
             isTyping = null;
             instance = null;
             return false;

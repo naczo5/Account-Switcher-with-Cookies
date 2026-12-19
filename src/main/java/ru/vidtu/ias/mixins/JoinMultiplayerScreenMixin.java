@@ -125,8 +125,19 @@ public final class JoinMultiplayerScreenMixin extends Screen {
             this.ias_button.setY(y);
         } else {
             Button button = this.ias_button = new ImageButton(x, y, 20, 20, IASMinecraft.BUTTON, btn -> {
-                //$ set_screen minecraft 'new AccountScreen(this)'
-                minecraft.gui.setScreen(new AccountScreen(this));
+                // OneClient may harvest this button from a hidden donor screen. Return to the
+                // screen that is actually open, which is the lobby or the vanilla server list.
+                Screen parent = (Screen) (Object) this;
+                if (minecraft != null) {
+                    //? if >=26.2 {
+                    Screen current = minecraft.gui.screen();
+                    //?} else {
+                    /*Screen current = minecraft.screen;
+                    *///?}
+                    if (current != null && current != parent) parent = current;
+                }
+                //$ set_screen minecraft 'new AccountScreen(parent)'
+                minecraft.gui.setScreen(new AccountScreen(parent));
             }, Component.literal("In-Game Account Switcher"));
             button.setTooltip(Tooltip.create(button.getMessage()));
             button.setTooltipDelay(Duration.ofMillis(250L));
