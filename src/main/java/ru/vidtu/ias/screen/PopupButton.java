@@ -138,9 +138,10 @@ final class PopupButton extends Button {
             this.multiplier = Mth.clamp(this.multiplier + (delta * 0.25F), 0.75F, 1.0F);
         }
         *///?}
-        this.currentRed += (this.red - this.currentRed) * delta;
-        this.currentGreen += (this.green - this.currentGreen) * delta;
-        this.currentBlue += (this.blue - this.currentBlue) * delta;
+        float colorDelta = Math.max(0.0F, Math.min(delta, 1.0F));
+        this.currentRed += (this.red - this.currentRed) * colorDelta;
+        this.currentGreen += (this.green - this.currentGreen) * colorDelta;
+        this.currentBlue += (this.blue - this.currentBlue) * colorDelta;
 
         // Render background.
         int r = (int) (this.multiplier * 255.0F * this.currentRed);

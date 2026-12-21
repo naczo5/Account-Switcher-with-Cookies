@@ -413,6 +413,8 @@ public final class ConfigScreen extends Screen {
                 .onValueChange((cb, value) -> {
                     IASConfig.unexpectedPigs = value;
                     //? if >=26.4 {
+                    (value ? SoundEvents.BABY_PIG_SOUND_SET.ambientSound() : SoundEvents.BABY_PIG_SOUND_SET.deathSound())
+                            .ifPresent(sound -> this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0F)));
                     //?} elif >=26.1 {
                     /*this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(value ? SoundEvents.PIG_AMBIENT_BABY : SoundEvents.PIG_DEATH_BABY, 1.0F));
                     *///?} else
