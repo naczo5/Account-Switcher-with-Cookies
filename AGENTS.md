@@ -112,7 +112,7 @@ Always compile **26.4.1, 26.3, 26.2, and 1.21.11** after touching shared/modern 
 
 ## Versioning and release
 
-- Version: `gradle.properties` → `version=3.5.2`.
+- Version: `gradle.properties` → `version=3.5.3`.
 - Also update when bumping:
   - `README.md` and `README.zh-CN.md` artifact names.
   - `forge-1.8/build.gradle` (`version = '<version>+1.8.9-forge'`).
