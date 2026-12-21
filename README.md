@@ -9,7 +9,7 @@
 [![Stars](https://img.shields.io/github/stars/naczo5/Account-Switcher-with-Cookies?color=e3b341&logo=github)](https://github.com/naczo5/Account-Switcher-with-Cookies/stargazers)
 [![Visitors](https://hits.sh/github.com/naczo5/Account-Switcher-with-Cookies.svg?label=views&color=263759)](https://github.com/naczo5/Account-Switcher-with-Cookies)
 [![License: LGPL v3](https://img.shields.io/badge/License-LGPL_v3-blue.svg)](LICENSE)
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.8.9%20%7C%201.21.11%20%7C%2026.2%20%7C%2026.3-brightgreen)](#supported-versions)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.8.9%20%7C%201.21.11%20%7C%2026.2%20%7C%2026.3%20%7C%2026.4.1-brightgreen)](#supported-versions)
 
 A fork of [In-Game Account Switcher](https://github.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher) with support for **Forge**, **Fabric**, **Lunar Fabric**, and **Localts** cookie alt files. Switch Minecraft accounts in-game without restarting, and add Microsoft accounts by importing cookie files exported from Localts or standard Netscape cookie dumps.
 
@@ -33,6 +33,7 @@ A fork of [In-Game Account Switcher](https://github.com/The-Fireplace-Minecraft-
 
 | Minecraft | Loader | Build (PowerShell) | Output jar |
 |-----------|--------|-------------------|------------|
+| **26.4.1** | Fabric / Lunar Fabric | `.\gradlew.bat :26.4.1-fabric:jar` | `build\libs\CookieIAS-*+26.4.1-fabric.jar` |
 | **26.3** | Fabric / Lunar Fabric | `.\gradlew.bat :26.3-fabric:jar` | `build\libs\CookieIAS-*+26.3-fabric.jar` |
 | **26.2** | Fabric / Lunar Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric / Lunar Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
@@ -62,7 +63,7 @@ check out my injectable tool here https://github.com/naczo5/lunar-cookies
 2. Copy `ornithe-1.8\build\libs\CookieIAS-3.5.2+1.8.9-oneclient.jar` into the instance's **mods** folder.
 3. Open the account switcher from its title-screen button or press **`O`**.
 
-### 26.3 / 26.2 / 1.21.11 (Fabric or Lunar Fabric)
+### 26.4.1 / 26.3 / 26.2 / 1.21.11 (Fabric or Lunar Fabric)
 
 1. Use a **Fabric** or Lunar **Fabric** profile matching one of the supported versions above.
 2. Copy the matching jar from `build\libs\` into the profile **mods** folder, or install via the Lunar launcher mod browser.
@@ -149,6 +150,10 @@ This mod **never** sends tokens, cookies, credentials, hardware IDs, or files to
 ## Building
 
 ```powershell
+# 26.4.1 Fabric / Lunar Fabric
+$env:GRADLE_OPTS = "-Dru.vidtu.ias.only=26.4.1-fabric"
+.\gradlew.bat :26.4.1-fabric:jar
+
 # 26.3 Fabric / Lunar Fabric
 $env:GRADLE_OPTS = "-Dru.vidtu.ias.only=26.3-fabric"
 .\gradlew.bat :26.3-fabric:jar

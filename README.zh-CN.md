@@ -9,7 +9,7 @@
 [![Stars](https://img.shields.io/github/stars/naczo5/Account-Switcher-with-Cookies?color=e3b341&logo=github)](https://github.com/naczo5/Account-Switcher-with-Cookies/stargazers)
 [![Visitors](https://hits.sh/github.com/naczo5/Account-Switcher-with-Cookies.svg?label=views&color=263759)](https://github.com/naczo5/Account-Switcher-with-Cookies)
 [![License: LGPL v3](https://img.shields.io/badge/License-LGPL_v3-blue.svg)](LICENSE)
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.8.9%20%7C%201.21.11%20%7C%2026.2%20%7C%2026.3-brightgreen)](#支持的版本)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.8.9%20%7C%201.21.11%20%7C%2026.2%20%7C%2026.3%20%7C%2026.4.1-brightgreen)](#支持的版本)
 
 这是 [In-Game Account Switcher](https://github.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher) 的一个分支，支持 **Forge**、**Fabric**、**Lunar Fabric** 以及 **Localts** cookie 小号文件。无需重启游戏即可在游戏内切换 Minecraft 账号，并可通过导入从 Localts 导出的 cookie 文件或标准 Netscape cookie 转储来添加 Microsoft 账号。
 
@@ -33,6 +33,7 @@
 
 | Minecraft 版本 | 加载器 | 构建命令（PowerShell） | 输出 jar |
 |-----------|--------|-------------------|------------|
+| **26.4.1** | Fabric / Lunar Fabric | `.\gradlew.bat :26.4.1-fabric:jar` | `build\libs\CookieIAS-*+26.4.1-fabric.jar` |
 | **26.3** | Fabric / Lunar Fabric | `.\gradlew.bat :26.3-fabric:jar` | `build\libs\CookieIAS-*+26.3-fabric.jar` |
 | **26.2** | Fabric / Lunar Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric / Lunar Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
@@ -61,7 +62,7 @@
 2. 将 `ornithe-1.8\build\libs\CookieIAS-3.5.2+1.8.9-oneclient.jar` 复制到该实例的 **mods** 文件夹。
 3. 通过标题界面按钮或按 **`O`** 打开账号切换器。
 
-### 26.3 / 26.2 / 1.21.11（Fabric 或 Lunar Fabric）
+### 26.4.1 / 26.3 / 26.2 / 1.21.11（Fabric 或 Lunar Fabric）
 
 1. 使用与上述受支持版本匹配的 **Fabric** 或 Lunar **Fabric** 配置文件。
 2. 将 `build\libs\` 中对应的 jar 复制到该配置文件的 **mods** 文件夹，或通过 Lunar 启动器模组浏览器安装。
@@ -148,6 +149,10 @@ Lunar Fabric 的设置与疑难解答请参见 [docs/LUNAR.md](docs/LUNAR.md)。
 ## 构建
 
 ```powershell
+# 26.4.1 Fabric / Lunar Fabric
+$env:GRADLE_OPTS = "-Dru.vidtu.ias.only=26.4.1-fabric"
+.\gradlew.bat :26.4.1-fabric:jar
+
 # 26.3 Fabric / Lunar Fabric
 $env:GRADLE_OPTS = "-Dru.vidtu.ias.only=26.3-fabric"
 .\gradlew.bat :26.3-fabric:jar

@@ -10,22 +10,22 @@ This is the operating guide for agents and contributors working in this reposito
 
 ## Maintained versions
 
-The maintained versions are **1.8.9 Forge, 1.8.9 Ornithe, 1.21.11, 26.2, and 26.3**.
+The maintained versions are **1.8.9 Forge, 1.8.9 Ornithe, 1.21.11, 26.2, 26.3, and 26.4.1**.
 
 - **1.8.9** is a first-class target with the same feature priority as the modern versions.
-- The modern targets (1.21.11, 26.2, 26.3) and 1.8.9 should be developed to be **as close as possible in functionality**. When adding or changing an import/account feature, port it to both the modern screens and the standalone 1.8.9 implementations unless there is a documented platform limitation.
+- The modern targets (1.21.11, 26.2, 26.3, 26.4.1) and 1.8.9 should be developed to be **as close as possible in functionality**. When adding or changing an import/account feature, port it to both the modern screens and the standalone 1.8.9 implementations unless there is a documented platform limitation.
 - **Forge 1.8.9** is a standalone project in `forge-1.8/` and is built separately.
 - **Ornithe 1.8.9** is a standalone project in `ornithe-1.8/` and is built separately. It uses **OrnitheMC** (`fabric-loom:1.17.4` + `ploceus:1.17.9`, Calamus Gen 2 intermediary, Feather 1.8.9 mappings) and runs on Fabric Loader, which is what **Polyfrost OneClient 1.8.9** and Ornithe 1.8.9 Fabric instances use — not Legacy Fabric.
 - The two 1.8.9 projects are independent Gradle projects outside the Stonecutter tree, but they **compile the shared 1.8.9 sources from `src/1.8.9-shared/java/`** (wired via `sourceSets.main.java.srcDir` in each module's `build.gradle`). Minecraft-free classes (storage, crypto, cookie auth, HTTP, MS auth requests) live there **once**; loader-specific code (GUIs, entrypoints, mixins, `AuthSys`, `Standards`, `MR`) stays per-module. A change to a shared file applies to both builds automatically; per-module files must be changed in both (or neither).
 - **Legacy targets** (1.18.2 through 26.1.2) may provide overrides under `src/_legacy/<mcver>/...`; some newer legacy versions build directly from `src/main` + `src/_legacy/_shared`. They are only built with `-Dru.vidtu.ias.legacy=true` (`./compileall legacy`). They are not part of the maintained feature-parity set.
 - The maintained version set may move when a new Minecraft version releases; update `dev/versions/versions_beta.txt` / `versions_active.txt` and this section together.
-- The active Stonecutter version is `26.3-fabric` in `stonecutter.gradle.kts`. `versions/` contains generated virtual projects; never edit `versions/*/build`.
+- The active Stonecutter version is `26.4.1-fabric` in `stonecutter.gradle.kts`. `versions/` contains generated virtual projects; never edit `versions/*/build`.
 
 ## Source map
 
 | Path | Purpose |
 | :--- | :--- |
-| `src/main/java/ru/vidtu/ias/screen/` | Modern UI screens (26.3 / 26.2 / 1.21.11). |
+| `src/main/java/ru/vidtu/ias/screen/` | Modern UI screens (26.4.1 / 26.3 / 26.2 / 1.21.11). |
 | `src/main/java/ru/vidtu/ias/screen/CookiePopupScreen.java` | Modern cookie/token/Localts batch import: live status, type/username hints, skip, timeouts. |
 | `src/_legacy/_shared/ru/vidtu/ias/` | Auth, config, storage and utilities shared with modern builds. |
 | `src/_legacy/_shared/ru/vidtu/ias/auth/cookie/` | Modern `CookieParser` (Netscape, Localts, cookie-header formats). |
@@ -65,7 +65,7 @@ Commands:
 
 ```bash
 # Compile all active modern targets (fast sanity check)
-./gradlew :26.3-fabric:compileJava :26.2-fabric:compileJava :1.21.11-fabric:compileJava
+./gradlew :26.4.1-fabric:compileJava :26.3-fabric:compileJava :26.2-fabric:compileJava :1.21.11-fabric:compileJava
 
 # Full modern build (jars in build/libs/)
 ./gradlew assemble
@@ -89,7 +89,7 @@ cd ornithe-1.8
 ./compileall legacy
 ```
 
-Always compile **26.3, 26.2, and 1.21.11** after touching shared/modern code; the Stonecutter preprocessor must produce valid code for every active target.
+Always compile **26.4.1, 26.3, 26.2, and 1.21.11** after touching shared/modern code; the Stonecutter preprocessor must produce valid code for every active target.
 
 ## Stonecutter conventions
 
@@ -123,8 +123,8 @@ Always compile **26.3, 26.2, and 1.21.11** after touching shared/modern code; th
   - `.github/workflows/main.yml` builds modern + parser tests + Forge 1.8.9 + Ornithe 1.8.9 on pushes to `main`.
   - `.github/workflows/build.yml` builds modern + Ornithe 1.8.9 on branches and pull requests.
   - `.github/workflows/release.yml` builds and creates a **draft** GitHub release on tag pushes (`v*`, `*-pre*`, `*.*.*`) or via `workflow_dispatch` with `tag_name` and `prerelease` inputs (never publishes live).
-- A draft release can be created with the version tag and all five jars:
-  - modern: `build/libs/CookieIAS-<version>+{26.3,26.2,1.21.11}-fabric.jar`
+- A draft release can be created with the version tag and all six jars:
+  - modern: `build/libs/CookieIAS-<version>+{26.4.1,26.3,26.2,1.21.11}-fabric.jar`
   - legacy: `forge-1.8/build/libs/CookieIAS-<version>+1.8.9-forge.jar`
   - legacy: `ornithe-1.8/build/libs/CookieIAS-<version>+1.8.9-oneclient.jar`
 

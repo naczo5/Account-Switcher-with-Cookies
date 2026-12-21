@@ -68,7 +68,7 @@ jobs:
       - name: 'Setup Gradle'
         uses: gradle/actions/setup-gradle@v3
 
-      - name: 'Build Modern Fabric Targets (26.3, 26.2, 1.21.11)'
+      - name: 'Build Modern Fabric Targets (26.4.1, 26.3, 26.2, 1.21.11)'
         run: ./gradlew assemble
 
       # Run this after the Gradle build so the parser test script can find the

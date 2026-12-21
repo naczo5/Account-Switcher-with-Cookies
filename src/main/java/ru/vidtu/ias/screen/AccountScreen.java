@@ -568,14 +568,18 @@ public final class AccountScreen extends Screen {
     }
 
     @Override
-    //? if >=26.1 {
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} else
+    //? if >=26.4 {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+    //?} elif >=26.1 {
+    /*public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    *///?} else
     /*public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
         // Render background and widgets.
-        //? if >=26.1 {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
-        //?} else
+        //? if >=26.4 {
+        super.extractRenderState(graphics);
+        //?} elif >=26.1 {
+        /*super.extractRenderState(graphics, mouseX, mouseY, delta);
+        *///?} else
         /*super.render(graphics, mouseX, mouseY, delta);*/
 
         // Render title.
@@ -680,7 +684,11 @@ public final class AccountScreen extends Screen {
             this.copyToken.active = false;
             this.copyRefreshToken.active = false;
             this.login.setTooltip(null);
-            this.skin.visible = selected != null;
+            //? if >=26.4 {
+            this.skin.setVisible(selected != null);
+            //?} else {
+            /*this.skin.visible = selected != null;
+            *///?}
             this.updateProfileControls(selected);
             this.updateLogoutCookieButton();
             return;
@@ -696,7 +704,11 @@ public final class AccountScreen extends Screen {
             this.login.setTooltip(null);
 
             // Hide skin.
-            this.skin.visible = false;
+            //? if >=26.4 {
+            this.skin.setVisible(false);
+            //?} else {
+            /*this.skin.visible = false;
+            *///?}
             this.updateProfileControls(null);
 
             // Stop here.
@@ -723,7 +735,11 @@ public final class AccountScreen extends Screen {
         this.copyRefreshToken.setTooltipDelay(Duration.ZERO);
 
         // Show skin.
-        this.skin.visible = true;
+        //? if >=26.4 {
+        this.skin.setVisible(true);
+        //?} else {
+        /*this.skin.visible = true;
+        *///?}
         this.updateProfileControls(selected);
 
         // Update cookie logout button.
@@ -746,7 +762,15 @@ public final class AccountScreen extends Screen {
     private void updateProfileControlState() {
         boolean microsoft = this.selectedMicrosoftAccount() != null;
         if (this.skinPng != null) {
-            this.skinPng.visible = this.skinModel.visible = this.applySkin.visible = this.nameInput.visible = this.applyName.visible = microsoft;
+            //? if >=26.4 {
+            this.skinPng.setVisible(microsoft);
+            this.skinModel.setVisible(microsoft);
+            this.applySkin.setVisible(microsoft);
+            this.nameInput.setVisible(microsoft);
+            this.applyName.setVisible(microsoft);
+            //?} else {
+            /*this.skinPng.visible = this.skinModel.visible = this.applySkin.visible = this.nameInput.visible = this.applyName.visible = microsoft;
+            *///?}
             this.skinPng.active = microsoft;
             this.skinModel.active = microsoft;
             this.applySkin.active = microsoft && !this.skinPngPath.isBlank();
