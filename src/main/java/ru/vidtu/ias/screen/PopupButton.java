@@ -27,7 +27,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 /*import net.minecraft.client.gui.GuiGraphics;*/
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
+//? if <26.4 {
+/*import net.minecraft.util.Mth;
+*///?}
 
 /**
  * Styled button with popup design.
@@ -104,9 +106,11 @@ final class PopupButton extends Button {
     }
 
     @Override
-    //? if >=26.1 {
-    protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} elif >=1.21.11 {
+    //? if >=26.4 {
+    protected void extractContents(GuiGraphicsExtractor graphics) {
+    //?} elif >=26.1 {
+    /*protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    *///?} elif >=1.21.11 {
     /*protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
     *///?} else
     /*protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
@@ -120,11 +124,20 @@ final class PopupButton extends Button {
         Component message = this.getMessage();
 
         // Adjust color.
-        if (this.isHoveredOrFocused() && this.isActive()) {
+        //? if >=26.4 {
+        float delta = graphics.deltaTracker().getRealtimeDeltaTicks();
+        if (this.isHighlighted() && this.isActive()) {
+            this.multiplier = Math.clamp(this.multiplier - (delta * 0.25F), 0.75F, 1.0F);
+        } else {
+            this.multiplier = Math.clamp(this.multiplier + (delta * 0.25F), 0.75F, 1.0F);
+        }
+        //?} else {
+        /*if (this.isHoveredOrFocused() && this.isActive()) {
             this.multiplier = Mth.clamp(this.multiplier - (delta * 0.25F), 0.75F, 1.0F);
         } else {
             this.multiplier = Mth.clamp(this.multiplier + (delta * 0.25F), 0.75F, 1.0F);
         }
+        *///?}
         this.currentRed += (this.red - this.currentRed) * delta;
         this.currentGreen += (this.green - this.currentGreen) * delta;
         this.currentBlue += (this.blue - this.currentBlue) * delta;

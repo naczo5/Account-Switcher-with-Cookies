@@ -222,14 +222,18 @@ public final class DirectPlayScreen extends Screen {
     }
 
     @Override
-    //? if >=26.1 {
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} else
+    //? if >=26.4 {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+    //?} elif >=26.1 {
+    /*public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    *///?} else
     /*public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
         // Render background and widgets.
-        //? if >=26.1 {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
-        //?} else
+        //? if >=26.4 {
+        super.extractRenderState(graphics);
+        //?} elif >=26.1 {
+        /*super.extractRenderState(graphics, mouseX, mouseY, delta);
+        *///?} else
         /*super.render(graphics, mouseX, mouseY, delta);*/
 
         // Render title.

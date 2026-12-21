@@ -81,7 +81,11 @@ final class HypixelCheckPopupScreen extends Screen implements AccountList.Hypixe
                     this.layoutButtons();
                     this.list.continueHypixelCheck();
                 }, Supplier::get);
-        this.continueButton.visible = false;
+        //? if >=26.4 {
+        this.continueButton.setVisible(false);
+        //?} else {
+        /*this.continueButton.visible = false;
+        *///?}
         this.clearWidgets();
         this.addRenderableWidget(this.continueButton);
         this.addRenderableWidget(this.dismissButton);
@@ -99,13 +103,21 @@ final class HypixelCheckPopupScreen extends Screen implements AccountList.Hypixe
         }
         int y = this.height / 2 + 50;
         if (this.paused && !this.finished) {
-            this.continueButton.visible = true;
+            //? if >=26.4 {
+            this.continueButton.setVisible(true);
+            //?} else {
+            /*this.continueButton.visible = true;
+            *///?}
             this.continueButton.setX(this.width / 2 - 78);
             this.continueButton.setY(y);
             this.dismissButton.setX(this.width / 2 + 4);
             this.dismissButton.setY(y);
         } else {
-            this.continueButton.visible = false;
+            //? if >=26.4 {
+            this.continueButton.setVisible(false);
+            //?} else {
+            /*this.continueButton.visible = false;
+            *///?}
             this.dismissButton.setX(this.width / 2 - 37);
             this.dismissButton.setY(y);
         }
@@ -159,16 +171,20 @@ final class HypixelCheckPopupScreen extends Screen implements AccountList.Hypixe
     }
 
     @Override
-    //? if >=26.1 {
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} else
+    //? if >=26.4 {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+    //?} elif >=26.1 {
+    /*public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    *///?} else
     /*public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
         assert this.minecraft != null;
         Matrix3x2fStack pose = graphics.pose();
 
-        //? if >=26.1 {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
-        //?} else
+        //? if >=26.4 {
+        super.extractRenderState(graphics);
+        //?} elif >=26.1 {
+        /*super.extractRenderState(graphics, mouseX, mouseY, delta);
+        *///?} else
         /*super.render(graphics, mouseX, mouseY, delta);*/
 
         pose.pushMatrix();
@@ -195,16 +211,20 @@ final class HypixelCheckPopupScreen extends Screen implements AccountList.Hypixe
     }
 
     @Override
-    //? if >=26.1 {
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} else
+    //? if >=26.4 {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+    //?} elif >=26.1 {
+    /*public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    *///?} else
     /*public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
         assert this.minecraft != null;
 
         if (this.parent != null) {
-            //? if >=26.1 {
-            this.parent.extractRenderStateWithTooltipAndSubtitles(graphics, 0, 0, delta);
-            //?} elif >= 1.21.10 {
+            //? if >=26.4 {
+            graphics.extractWithoutMouse(() -> this.parent.extractRenderStateWithTooltipAndSubtitles(graphics));
+            //?} elif >=26.1 {
+            /*this.parent.extractRenderStateWithTooltipAndSubtitles(graphics, 0, 0, delta);
+            *///?} elif >= 1.21.10 {
             /*this.parent.renderWithTooltipAndSubtitles(graphics, 0, 0, delta);
             *///?} else
             /*this.parent.renderWithTooltip(graphics, 0, 0, delta);*/
@@ -214,9 +234,11 @@ final class HypixelCheckPopupScreen extends Screen implements AccountList.Hypixe
                     : new int[]{0, 0, this.width, this.height};
             graphics.fill(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3], 0x80_00_00_00);
         } else {
-            //? if >=26.1 {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
-            //?} else
+            //? if >=26.4 {
+            super.extractBackground(graphics);
+            //?} elif >=26.1 {
+            /*super.extractBackground(graphics, mouseX, mouseY, delta);
+            *///?} else
             /*super.renderBackground(graphics, mouseX, mouseY, delta);*/
         }
 
