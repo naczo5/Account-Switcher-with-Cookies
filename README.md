@@ -1,4 +1,4 @@
-<img src="ias.png" alt="In-Game Account Switcher Icon" width=128 height=128/>
+<img src="ias.png" alt="Account Switcher with Cookies Icon" width=128 height=128/>
 
 # Account Switcher with Cookies (Forge / Fabric / Lunar / Localts)
 
