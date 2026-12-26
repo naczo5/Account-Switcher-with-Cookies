@@ -16,7 +16,8 @@
 ## 本分支新增的功能
 
 - **Localts 商店** — 使用 Localts API 密钥连接后，可查看余额与订单、在游戏内用积分购买小号，并直接导入已交付的账号。
-- **账号提供商** — 在 Fabric 和 1.8.9 Forge 中提供统一的提供商页面，目前支持 Localts，后续将加入更多商店。
+- **RaveAlts** — 无需 API 密钥即可查看各类账号的实时库存；配置 RaveAlts API 密钥后可查看积分余额、在游戏内购买 1–10 个账号（支持实时预检、自动退款与 `validating` 状态轮询）、浏览购买历史、查询 24 小时缓存的扩展账号数据，并将交付的 cookie/令牌一键导入 IAS。
+- **账号提供商** — 在 Fabric、1.8.9 Forge 和 1.8.9 Ornithe / OneClient 中提供统一的提供商页面，目前支持 Localts 与 RaveAlts，后续将加入更多商店。
 - **Localts 导入** — 自动识别单行 `M.C…` Microsoft 刷新令牌（Localts 导出格式），并将其兑换为完整的 Minecraft 会话。
 - **Netscape cookie 导入** — 包含 `__Host-MSAAUTH` / `__Host-MSAAUTHP` 的制表符分隔浏览器 cookie 导出文件仍可通过 Xbox SISU 正常使用。
 - **Checker 转储导入** — 一个包含多个 `Source:` / Netscape / `--------` 块的 `.txt` 文件会按块解析为多个账号，失效的小号只会单独导入失败。
@@ -37,8 +38,8 @@
 | **26.3** | Fabric / Lunar Fabric | `.\gradlew.bat :26.3-fabric:jar` | `build\libs\CookieIAS-*+26.3-fabric.jar` |
 | **26.2** | Fabric / Lunar Fabric | `.\gradlew.bat :26.2-fabric:jar` | `build\libs\CookieIAS-*+26.2-fabric.jar` |
 | **1.21.11** | Fabric / Lunar Fabric | `.\gradlew.bat :1.21.11-fabric:remapJar` | `build\libs\CookieIAS-*+1.21.11-fabric.jar` |
-| **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build`（需要 **JDK 8**） | `forge-1.8\build\libs\CookieIAS-3.5.3+1.8.9-forge.jar` |
-| **1.8.9** | OneClient / Ornithe（Fabric） | `cd ornithe-1.8; .\gradlew.bat build`（需要 **JDK 21**） | `ornithe-1.8\build\libs\CookieIAS-3.5.3+1.8.9-oneclient.jar` |
+| **1.8.9** | Forge | `cd forge-1.8; .\gradlew.bat build`（需要 **JDK 8**） | `forge-1.8\build\libs\CookieIAS-3.5.4+1.8.9-forge.jar` |
+| **1.8.9** | OneClient / Ornithe（Fabric） | `cd ornithe-1.8; .\gradlew.bat build`（需要 **JDK 21**） | `ornithe-1.8\build\libs\CookieIAS-3.5.4+1.8.9-oneclient.jar` |
 
 如果你需要在 Lunar Client 1.8.9 上使用 cookie 小号，可以看看我的注入工具：https://github.com/naczo5/lunar-cookies
 
@@ -53,13 +54,13 @@
 ### 1.8.9 (Forge)
 
 1. 为 **1.8.9** 安装 Forge。
-2. 将 `forge-1.8\build\libs\CookieIAS-3.5.3+1.8.9-forge.jar` 复制到整合包的 **mods** 文件夹。
+2. 将 `forge-1.8\build\libs\CookieIAS-3.5.4+1.8.9-forge.jar` 复制到整合包的 **mods** 文件夹。
 3. 通过标题界面按钮或按 **`O`** 打开账号切换器。
 
 ### 1.8.9 (Ornithe Fabric / OneClient)
 
 1. 使用 **Polyfrost OneClient 1.8.9** 或 **Ornithe 1.8.9** 的 Fabric 实例。
-2. 将 `ornithe-1.8\build\libs\CookieIAS-3.5.3+1.8.9-oneclient.jar` 复制到该实例的 **mods** 文件夹。
+2. 将 `ornithe-1.8\build\libs\CookieIAS-3.5.4+1.8.9-oneclient.jar` 复制到该实例的 **mods** 文件夹。
 3. 通过标题界面按钮或按 **`O`** 打开账号切换器。
 
 ### 26.4.1 / 26.3 / 26.2 / 1.21.11（Fabric 或 Lunar Fabric）
@@ -136,6 +137,7 @@ Lunar Fabric 的设置与疑难解答请参见 [docs/LUNAR.md](docs/LUNAR.md)。
 | `login.live.com`、`login.microsoftonline.com`、`sisu.xboxlive.com`、`user.auth.xboxlive.com`、`xsts.auth.xboxlive.com`、`api.minecraftservices.com` | 标准的 Microsoft / Xbox / Minecraft 认证与个人资料更新 | 仅在你添加、刷新、导入或管理账号时 |
 | `sessionserver.mojang.com`、`api.mojang.com`、`namemc.com` / `minotar.net`（1.8.9） | Hypixel 封禁检查会话验证、UUID 查询与皮肤预览 | 仅在打开账号列表、刷新资料或执行 Hypixel 检查时 |
 | `localts.store` | Localts 商店 API（余额、商品、订单、购买） | 仅在你填写了 Localts API 密钥并操作 Localts 商店界面时 |
+| `ravealts.com` | RaveAlts Alts API（实时库存、密钥积分、购买、历史订单、24 小时缓存账号数据） | 仅在你查看库存或填写 RaveAlts API 密钥并操作 RaveAlts 界面时 |
 | `mc.hypixel.net`、`api.hypixel.net`（以及你自行配置的 SOCKS5/HTTP 代理或 LiquidProxy 路由） | 可选的 Hypixel 等级查询与协议 47 封禁检查 | 仅在你主动执行 Hypixel 检查时 |
 | `raw.githubusercontent.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/main/.ias/disabled_v1` | 上游 IAS 针对严重故障版本的远程禁用检查 | 每小时后台检查一次（可通过 `-Dias.skipDisableScanning=true` 禁用） |
 

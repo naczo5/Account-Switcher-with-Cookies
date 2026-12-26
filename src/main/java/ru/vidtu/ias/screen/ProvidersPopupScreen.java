@@ -19,6 +19,7 @@
 
 package ru.vidtu.ias.screen;
 
+import net.minecraft.ChatFormatting;
 //? if >=26.1 {
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 //?} else
@@ -30,6 +31,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import org.joml.Matrix3x2fStack;
 import ru.vidtu.ias.account.Account;
+import ru.vidtu.ias.auth.provider.ProviderStatus;
 import ru.vidtu.ias.crypt.Crypt;
 import ru.vidtu.ias.crypt.DummyCrypt;
 import ru.vidtu.ias.platform.IStonecutter;
@@ -46,7 +48,7 @@ import java.util.function.Supplier;
  */
 final class ProvidersPopupScreen extends Screen {
     private static final int PANEL_HALF_W = 115;
-    private static final int PANEL_HALF_H = 84;
+    private static final int PANEL_HALF_H = 98;
 
     private final Screen parent;
     private final Consumer<Account> handler;
@@ -77,7 +79,7 @@ final class ProvidersPopupScreen extends Screen {
         this.subtitleLabel = MultiLineLabel.create(this.font, Component.translatable("ias.providers.subtitle"), PANEL_HALF_W * 2 - 20);
 
         // Localts Store provider button
-        PopupButton localtsBtn = new PopupButton(centerX - 100, centerY - 28, 200, 24,
+        PopupButton localtsBtn = new PopupButton(centerX - 100, centerY - 36, 200, 24,
                 Component.translatable("ias.providers.localts"), btn -> {
             //$set_screen 'this.minecraft' 'new LocaltsPopupScreen(this, this.handler, this.crypt)'
             this.minecraft.gui.setScreen(new LocaltsPopupScreen(this, this.handler, this.crypt));
@@ -87,8 +89,19 @@ final class ProvidersPopupScreen extends Screen {
         localtsBtn.color(1.0F, 0.75F, 0.35F, true);
         this.addRenderableWidget(localtsBtn);
 
+        // RaveAlts provider button
+        PopupButton raveAltsBtn = new PopupButton(centerX - 100, centerY - 8, 200, 24,
+                Component.translatable("ias.providers.ravealts"), btn -> {
+            //$set_screen 'this.minecraft' 'new RaveAltsPopupScreen(this, this.handler, this.crypt)'
+            this.minecraft.gui.setScreen(new RaveAltsPopupScreen(this, this.handler, this.crypt));
+        }, Supplier::get);
+        raveAltsBtn.setTooltip(Tooltip.create(Component.translatable("ias.providers.ravealts.desc")));
+        raveAltsBtn.setTooltipDelay(Duration.ofMillis(250L));
+        raveAltsBtn.color(0.55F, 0.55F, 1.0F, true);
+        this.addRenderableWidget(raveAltsBtn);
+
         // Upcoming providers placeholder
-        PopupButton moreBtn = new PopupButton(centerX - 100, centerY, 200, 24,
+        PopupButton moreBtn = new PopupButton(centerX - 100, centerY + 20, 200, 24,
                 Component.translatable("ias.providers.more"), btn -> {}, Supplier::get);
         moreBtn.setTooltip(Tooltip.create(Component.translatable("ias.providers.more.tip")));
         moreBtn.setTooltipDelay(Duration.ofMillis(250L));
@@ -96,7 +109,7 @@ final class ProvidersPopupScreen extends Screen {
         this.addRenderableWidget(moreBtn);
 
         // Back button
-        PopupButton backBtn = new PopupButton(centerX - 50, centerY + 40, 100, 20,
+        PopupButton backBtn = new PopupButton(centerX - 50, centerY + 56, 100, 20,
                 CommonComponents.GUI_BACK, btn -> this.onClose(), Supplier::get);
         this.addRenderableWidget(backBtn);
     }
@@ -121,13 +134,13 @@ final class ProvidersPopupScreen extends Screen {
         pose.pushMatrix();
         pose.scale(1.5F, 1.5F);
         //? if >=26.1 {
-        graphics.centeredText(this.font, this.title, (int) (this.width / 3.0F), (int) ((this.height / 2.0F - 74) / 1.5F), 0xFF_FF_FF_FF);
+        graphics.centeredText(this.font, this.title, (int) (this.width / 3.0F), (int) ((this.height / 2.0F - 88) / 1.5F), 0xFF_FF_FF_FF);
         //?} else
-        /*graphics.drawCenteredString(this.font, this.title, (int) (this.width / 3.0F), (int) ((this.height / 2.0F - 74) / 1.5F), 0xFF_FF_FF_FF);*/
+        /*graphics.drawCenteredString(this.font, this.title, (int) (this.width / 3.0F), (int) ((this.height / 2.0F - 88) / 1.5F), 0xFF_FF_FF_FF);*/
         pose.popMatrix();
 
         if (this.subtitleLabel != null) {
-            IStonecutter.renderMultilineLabelCentered(this.subtitleLabel, graphics, this.width / 2, this.height / 2 - 54);
+            IStonecutter.renderMultilineLabelCentered(this.subtitleLabel, graphics, this.width / 2, this.height / 2 - 66);
         }
     }
 
@@ -169,6 +182,22 @@ final class ProvidersPopupScreen extends Screen {
 
     Screen parent() {
         return this.parent;
+    }
+
+    static Component toComponent(ProviderStatus status) {
+        if (status == null || status.isEmpty()) {
+            return Component.empty();
+        }
+        ChatFormatting fmt = switch (status.tone()) {
+            case INFO -> ChatFormatting.YELLOW;
+            case SUCCESS -> ChatFormatting.GREEN;
+            case WARNING -> ChatFormatting.GOLD;
+            case ERROR -> ChatFormatting.RED;
+        };
+        if (status.isTranslatable()) {
+            return Component.translatable(status.translationKey(), status.args()).withStyle(fmt);
+        }
+        return Component.literal(status.literal()).withStyle(fmt);
     }
 
     @Override

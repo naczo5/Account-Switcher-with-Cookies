@@ -24,51 +24,37 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 //?} else
 /*import net.minecraft.client.gui.GuiGraphics;*/
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 import org.joml.Matrix3x2fStack;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ru.vidtu.ias.IAS;
 import ru.vidtu.ias.account.Account;
-import ru.vidtu.ias.auth.localts.LocaltsClient;
+import ru.vidtu.ias.auth.localts.LocaltsController;
 import ru.vidtu.ias.auth.localts.LocaltsMe;
-import ru.vidtu.ias.auth.localts.LocaltsOrder;
-import ru.vidtu.ias.auth.localts.LocaltsOrderSummary;
 import ru.vidtu.ias.auth.localts.LocaltsProduct;
-import ru.vidtu.ias.auth.localts.LocaltsPurchaseResult;
+import ru.vidtu.ias.auth.provider.ProviderStatus;
 import ru.vidtu.ias.config.IASConfig;
-import ru.vidtu.ias.auth.localts.LocaltsException;
 import ru.vidtu.ias.crypt.Crypt;
 import ru.vidtu.ias.platform.IStonecutter;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
  * Localts marketplace integration popup screen.
- * Displays credit balance, username, and packaged orders, allows in-game alt purchases,
- * and enables one-click batch import of purchased accounts into IAS.
+ * Thin UI shell backed by {@link LocaltsController}.
  *
  * @author VidTu
  */
-final class LocaltsPopupScreen extends Screen {
+final class LocaltsPopupScreen extends Screen implements LocaltsController.Host {
     private static final Logger LOGGER = LoggerFactory.getLogger("IAS/LocaltsPopupScreen");
-
-    private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(r -> {
-        Thread t = new Thread(r, "IAS-Localts");
-        t.setDaemon(true);
-        return t;
-    });
 
     private static final int PANEL_HALF_W = 125;
     private static final int PANEL_HALF_KEY = 80;
@@ -78,36 +64,23 @@ final class LocaltsPopupScreen extends Screen {
     private final Screen parent;
     private final Consumer<Account> handler;
     private final Crypt crypt;
+    private final LocaltsController controller;
 
     private PopupBox apiKeyBox;
-    private PopupButton saveKeyBtn;
-    private PopupButton buyAltsBtn;
-    private PopupButton importBtn;
-    private PopupButton refreshBtn;
-    private PopupButton changeKeyBtn;
-
+    private String draftApiKey;
     private boolean editingKey;
     private boolean buyingMode;
-    private boolean loading;
-    private boolean purchasing;
-    private volatile boolean closed;
     private boolean initialRefreshTriggered;
     private Component statusText = Component.empty();
-    private LocaltsMe user;
-    private final List<String> packagedAccounts = new ArrayList<>();
-    private int packagedOrdersCount;
-
-    // Buying mode state
-    private final List<LocaltsProduct> products = new ArrayList<>();
-    private int selectedProductIndex;
-    private int purchaseQty = 1;
 
     public LocaltsPopupScreen(Screen parent, Consumer<Account> handler, Crypt crypt) {
         super(Component.translatable("ias.localts"));
         this.parent = parent;
         this.handler = handler;
         this.crypt = crypt;
-        this.editingKey = IASConfig.localtsApiKey == null || IASConfig.localtsApiKey.isBlank();
+        this.controller = new LocaltsController(this);
+        this.draftApiKey = IASConfig.localtsApiKey != null ? IASConfig.localtsApiKey : "";
+        this.editingKey = !this.controller.hasApiKey();
     }
 
     @Override
@@ -123,7 +96,6 @@ final class LocaltsPopupScreen extends Screen {
 
         int centerX = this.width / 2;
         int centerY = this.height / 2;
-
         this.clearWidgets();
 
         if (this.editingKey) {
@@ -131,15 +103,14 @@ final class LocaltsPopupScreen extends Screen {
                     Component.translatable("ias.localts.key"), this::saveApiKey, false);
             this.apiKeyBox.setHint(Component.translatable("ias.localts.key.hint").withStyle(ChatFormatting.DARK_GRAY));
             this.apiKeyBox.setMaxLength(256);
-            if (IASConfig.localtsApiKey != null) {
-                this.apiKeyBox.setValue(IASConfig.localtsApiKey);
-            }
+            this.apiKeyBox.setValue(this.draftApiKey);
+            this.apiKeyBox.setResponder(v -> this.draftApiKey = v);
             this.addRenderableWidget(this.apiKeyBox);
 
-            this.saveKeyBtn = new PopupButton(centerX - 100, centerY + 2, 98, 20,
+            PopupButton saveKeyBtn = new PopupButton(centerX - 100, centerY + 2, 98, 20,
                     Component.translatable("ias.localts.connect"), btn -> this.saveApiKey(), Supplier::get);
-            this.saveKeyBtn.color(0.5F, 1.0F, 0.5F, true);
-            this.addRenderableWidget(this.saveKeyBtn);
+            saveKeyBtn.color(0.5F, 1.0F, 0.5F, true);
+            this.addRenderableWidget(saveKeyBtn);
 
             PopupButton getApiKeyBtn = new PopupButton(centerX + 2, centerY + 2, 98, 20,
                     Component.translatable("ias.localts.getKey"), btn -> IStonecutter.openUrl("https://localts.store/user/settings#api-keys"), Supplier::get);
@@ -147,111 +118,92 @@ final class LocaltsPopupScreen extends Screen {
             this.addRenderableWidget(getApiKeyBtn);
 
             PopupButton cancelBtn = new PopupButton(centerX - 50, centerY + 28, 100, 20,
-                    CommonComponents.GUI_CANCEL, btn -> this.onClose(), Supplier::get);
+                    CommonComponents.GUI_CANCEL, btn -> {
+                if (this.controller.hasApiKey()) {
+                    this.editingKey = false;
+                    this.reInit();
+                } else {
+                    this.onClose();
+                }
+            }, Supplier::get);
             this.addRenderableWidget(cancelBtn);
         } else if (this.buyingMode) {
             this.apiKeyBox = null;
 
             int prodY = centerY - 56;
-            PopupButton prevBtn = new PopupButton(centerX - 100, prodY, 20, 20, Component.literal("<"), btn -> {
-                if (!this.products.isEmpty()) {
-                    this.selectedProductIndex = (this.selectedProductIndex - 1 + this.products.size()) % this.products.size();
-                    this.purchaseQty = 1;
-                    this.reInit();
-                }
-            }, Supplier::get);
-            this.addRenderableWidget(prevBtn);
-
-            PopupButton nextBtn = new PopupButton(centerX + 80, prodY, 20, 20, Component.literal(">"), btn -> {
-                if (!this.products.isEmpty()) {
-                    this.selectedProductIndex = (this.selectedProductIndex + 1) % this.products.size();
-                    this.purchaseQty = 1;
-                    this.reInit();
-                }
-            }, Supplier::get);
-            this.addRenderableWidget(nextBtn);
+            this.addRenderableWidget(new PopupButton(centerX - 100, prodY, 20, 20, Component.literal("<"), btn -> {
+                if (this.controller.prevProduct()) this.reInit();
+            }, Supplier::get));
+            this.addRenderableWidget(new PopupButton(centerX + 80, prodY, 20, 20, Component.literal(">"), btn -> {
+                if (this.controller.nextProduct()) this.reInit();
+            }, Supplier::get));
 
             int qtyY = centerY + 2;
-            PopupButton decBtn = new PopupButton(centerX - 45, qtyY, 20, 20, Component.literal("-"), btn -> {
-                if (this.purchaseQty > 1) {
-                    this.purchaseQty--;
-                    this.reInit();
-                }
-            }, Supplier::get);
-            this.addRenderableWidget(decBtn);
-
-            PopupButton incBtn = new PopupButton(centerX + 25, qtyY, 20, 20, Component.literal("+"), btn -> {
-                if (!this.products.isEmpty() && this.selectedProductIndex < this.products.size()) {
-                    LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-                    if (prod.stock() < 0 || this.purchaseQty < prod.stock()) {
-                        this.purchaseQty++;
-                        this.reInit();
-                    }
-                }
-            }, Supplier::get);
-            this.addRenderableWidget(incBtn);
+            this.addRenderableWidget(new PopupButton(centerX - 45, qtyY, 20, 20, Component.literal("-"), btn -> {
+                if (this.controller.decrementQty()) this.reInit();
+            }, Supplier::get));
+            this.addRenderableWidget(new PopupButton(centerX + 25, qtyY, 20, 20, Component.literal("+"), btn -> {
+                if (this.controller.incrementQty()) this.reInit();
+            }, Supplier::get));
 
             PopupButton confirmBuyBtn = new PopupButton(centerX - 80, centerY + 40, 160, 20,
                     Component.translatable("ias.localts.buy.confirm"), btn -> this.openPurchaseConfirmation(), Supplier::get);
-            boolean canBuy = canPurchaseSelected();
-            confirmBuyBtn.active = canBuy && !this.loading && !this.purchasing;
+            confirmBuyBtn.active = this.controller.canPurchaseSelected()
+                    && !this.controller.isLoading() && !this.controller.isPurchasing();
             confirmBuyBtn.color(0.5F, 1.0F, 0.5F, true);
             this.addRenderableWidget(confirmBuyBtn);
 
-            PopupButton backBtn = new PopupButton(centerX - 50, centerY + 66, 100, 20,
+            this.addRenderableWidget(new PopupButton(centerX - 50, centerY + 66, 100, 20,
                     CommonComponents.GUI_BACK, btn -> {
                 this.buyingMode = false;
                 this.reInit();
-            }, Supplier::get);
-            this.addRenderableWidget(backBtn);
+            }, Supplier::get));
         } else {
             this.apiKeyBox = null;
             int btnW = 150;
 
-            this.buyAltsBtn = new PopupButton(centerX - btnW / 2, centerY - 28, btnW, 20,
+            PopupButton buyAltsBtn = new PopupButton(centerX - btnW / 2, centerY - 28, btnW, 20,
                     Component.translatable("ias.localts.buy"), btn -> {
                 this.buyingMode = true;
-                this.purchaseQty = 1;
+                this.controller.resetQty();
                 this.reInit();
-                // Always re-fetch on entry so stale stock values cannot enable a purchase
-                // that the server will reject as out of stock.
-                this.fetchProducts(false);
+                this.controller.fetchProducts(false);
             }, Supplier::get);
-            this.buyAltsBtn.color(0.5F, 1.0F, 0.5F, true);
-            this.buyAltsBtn.active = !this.loading;
-            this.addRenderableWidget(this.buyAltsBtn);
+            buyAltsBtn.color(0.5F, 1.0F, 0.5F, true);
+            buyAltsBtn.active = !this.controller.isLoading();
+            this.addRenderableWidget(buyAltsBtn);
 
-            this.importBtn = new PopupButton(centerX - btnW / 2, centerY - 4, btnW, 20,
-                    Component.translatable("ias.localts.importAccounts", this.packagedAccounts.size()),
-                    btn -> this.importPackagedAccounts(), Supplier::get);
-            this.importBtn.active = !this.packagedAccounts.isEmpty() && !this.loading;
-            this.importBtn.color(0.5F, 0.75F, 1.0F, true);
-            this.addRenderableWidget(this.importBtn);
+            int importableCount = this.controller.importableAccounts().size();
+            PopupButton importBtn = new PopupButton(centerX - btnW / 2, centerY - 4, btnW, 20,
+                    Component.translatable("ias.localts.importAccounts", importableCount),
+                    btn -> this.controller.importPackagedAccounts(), Supplier::get);
+            importBtn.active = importableCount > 0 && !this.controller.isLoading();
+            importBtn.color(0.5F, 0.75F, 1.0F, true);
+            this.addRenderableWidget(importBtn);
 
-            this.refreshBtn = new PopupButton(centerX - 100, centerY + 22, 64, 20,
-                    Component.translatable("ias.localts.refresh"), btn -> this.refreshData(), Supplier::get);
-            this.refreshBtn.active = !this.loading && !this.purchasing;
-            this.addRenderableWidget(this.refreshBtn);
+            PopupButton refreshBtn = new PopupButton(centerX - 100, centerY + 22, 64, 20,
+                    Component.translatable("ias.localts.refresh"), btn -> this.controller.refreshData(), Supplier::get);
+            refreshBtn.active = !this.controller.isLoading() && !this.controller.isPurchasing();
+            this.addRenderableWidget(refreshBtn);
 
             PopupButton browseStoreBtn = new PopupButton(centerX - 32, centerY + 22, 64, 20,
                     Component.translatable("ias.localts.store"), btn -> IStonecutter.openUrl("https://localts.store/store"), Supplier::get);
             browseStoreBtn.color(0.5F, 0.75F, 1.0F, true);
             this.addRenderableWidget(browseStoreBtn);
 
-            this.changeKeyBtn = new PopupButton(centerX + 36, centerY + 22, 64, 20,
+            this.addRenderableWidget(new PopupButton(centerX + 36, centerY + 22, 64, 20,
                     Component.translatable("ias.localts.keyBtn"), btn -> {
+                this.draftApiKey = IASConfig.localtsApiKey != null ? IASConfig.localtsApiKey : "";
                 this.editingKey = true;
                 this.reInit();
-            }, Supplier::get);
-            this.addRenderableWidget(this.changeKeyBtn);
+            }, Supplier::get));
 
-            PopupButton backBtn = new PopupButton(centerX - 50, centerY + 54, 100, 20,
-                    CommonComponents.GUI_BACK, btn -> this.onClose(), Supplier::get);
-            this.addRenderableWidget(backBtn);
+            this.addRenderableWidget(new PopupButton(centerX - 50, centerY + 54, 100, 20,
+                    CommonComponents.GUI_BACK, btn -> this.onClose(), Supplier::get));
 
-            if (!this.initialRefreshTriggered && !this.editingKey && this.user == null && !this.loading) {
+            if (!this.initialRefreshTriggered && !this.editingKey && this.controller.user() == null && !this.controller.isLoading()) {
                 this.initialRefreshTriggered = true;
-                this.refreshData();
+                this.controller.refreshData();
             }
         }
     }
@@ -263,201 +215,36 @@ final class LocaltsPopupScreen extends Screen {
         /*this.init(this.minecraft, this.width, this.height);*/
     }
 
-    private boolean canPurchaseSelected() {
-        if (this.products.isEmpty() || this.selectedProductIndex >= this.products.size()) return false;
-        LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-        if (prod.stock() >= 0 && prod.stock() < this.purchaseQty) return false;
-        if (this.purchaseQty < 1) return false;
-        if (this.user == null) return false;
-        long totalCost = (long) prod.priceInCredits() * this.purchaseQty;
-        return this.user.balance() >= totalCost;
-    }
-
     private void saveApiKey() {
         if (this.apiKeyBox == null) return;
         String key = this.apiKeyBox.getValue().strip();
         if (key.isBlank()) {
-            this.statusText = Component.translatable("ias.error.localts.missingKey").withStyle(ChatFormatting.RED);
+            this.controller.setStatus(ProviderStatus.translatable(ProviderStatus.Tone.ERROR, "ias.error.localts.missingKey"));
             return;
         }
-
         IASConfig.localtsApiKey = key;
         try {
             IAS.saveConfig();
         } catch (Throwable t) {
             LOGGER.error("IAS: Unable to save config.", t);
         }
-
         this.editingKey = false;
-        this.user = null;
-        this.packagedAccounts.clear();
-        this.packagedOrdersCount = 0;
-        this.statusText = Component.translatable("ias.localts.connecting").withStyle(ChatFormatting.YELLOW);
         this.initialRefreshTriggered = true;
-
+        this.controller.resetForNewApiKey();
         this.reInit();
-        this.refreshData();
+        this.controller.refreshData();
     }
 
-    private void refreshData() {
-        if (this.closed || this.loading || this.purchasing) return;
-
-        String key = IASConfig.localtsApiKey;
-        if (key == null || key.isBlank()) {
-            this.editingKey = true;
-            this.reInit();
-            return;
-        }
-
-        this.loading = true;
-        this.statusText = Component.translatable("ias.localts.loading").withStyle(ChatFormatting.YELLOW);
-
-        EXECUTOR.execute(() -> {
-            try {
-                LocaltsClient client = new LocaltsClient(key);
-                LocaltsMe me = client.getMe();
-                List<LocaltsProduct> prods = client.getProducts();
-
-                List<LocaltsOrderSummary> orders = client.listAllOrders();
-                List<String> accounts = new ArrayList<>();
-                int packagedOrders = 0;
-                int skippedOrders = 0;
-
-                for (LocaltsOrderSummary summary : orders) {
-                    if (this.closed) return;
-                    try {
-                        LocaltsOrder order = client.getOrder(summary.id());
-                        if (order.hasPackagedItems()) {
-                            List<String> extracted = LocaltsClient.extractOrderAccounts(order);
-                            if (!extracted.isEmpty()) {
-                                accounts.addAll(extracted);
-                                packagedOrders++;
-                            }
-                        }
-                    } catch (Throwable t) {
-                        skippedOrders++;
-                        LOGGER.warn("IAS: Unable to load Localts order {}.", summary.id(), t);
-                    }
-                }
-
-                final int finalPackagedOrders = packagedOrders;
-                final int finalSkippedOrders = skippedOrders;
-                this.minecraft.execute(() -> {
-                    if (this.closed || currentScreen() != this) return;
-                    this.user = me;
-                    this.products.clear();
-                    this.products.addAll(prods);
-                    this.packagedAccounts.clear();
-                    this.packagedAccounts.addAll(accounts);
-                    this.packagedOrdersCount = finalPackagedOrders;
-                    this.clampSelection();
-                    this.loading = false;
-                    if (finalSkippedOrders > 0) {
-                        this.statusText = Component.translatable("ias.localts.ready.partial", this.packagedAccounts.size(), this.packagedOrdersCount, finalSkippedOrders)
-                                .withStyle(ChatFormatting.YELLOW);
-                    } else {
-                        this.statusText = Component.translatable("ias.localts.ready", this.packagedAccounts.size(), this.packagedOrdersCount)
-                                .withStyle(ChatFormatting.GREEN);
-                    }
-                    this.reInit();
-                });
-            } catch (Throwable t) {
-                LOGGER.error("IAS: Failed to refresh Localts data.", t);
-                this.minecraft.execute(() -> {
-                    if (this.closed || currentScreen() != this) return;
-                    this.loading = false;
-                    this.statusText = formatError(t).withStyle(ChatFormatting.RED);
-                    this.reInit();
-                });
-            }
-        });
-    }
-
-    /**
-     * Refreshes products (and the balance) in the background.
-     *
-     * @param preserveStatus Whether to keep the current status text (for example, a purchase error)
-     */
-    private void fetchProducts(boolean preserveStatus) {
-        if (this.closed || this.loading || this.purchasing) return;
-        this.loading = true;
-        if (!preserveStatus) {
-            this.statusText = Component.translatable("ias.localts.loading").withStyle(ChatFormatting.YELLOW);
-        }
-        this.reInit();
-
-        EXECUTOR.execute(() -> {
-            try {
-                LocaltsClient client = new LocaltsClient(IASConfig.localtsApiKey);
-                List<LocaltsProduct> prods = client.getProducts();
-                LocaltsMe updatedMe = null;
-                try {
-                    updatedMe = client.getMe();
-                } catch (Throwable ignored) {
-                }
-                final LocaltsMe finalMe = updatedMe;
-                this.minecraft.execute(() -> {
-                    if (this.closed || currentScreen() != this) return;
-                    this.products.clear();
-                    this.products.addAll(prods);
-                    if (finalMe != null) {
-                        this.user = finalMe;
-                    }
-                    this.clampSelection();
-                    this.loading = false;
-                    if (!preserveStatus) {
-                        this.statusText = Component.empty();
-                    }
-                    this.reInit();
-                });
-            } catch (Throwable t) {
-                LOGGER.error("IAS: Failed to refresh Localts products.", t);
-                this.minecraft.execute(() -> {
-                    if (this.closed || currentScreen() != this) return;
-                    this.loading = false;
-                    if (!preserveStatus) {
-                        this.statusText = formatError(t).withStyle(ChatFormatting.RED);
-                    }
-                    this.reInit();
-                });
-            }
-        });
-    }
-
-    /**
-     * Keeps the selected product and quantity inside the currently available range.
-     */
-    private void clampSelection() {
-        if (this.products.isEmpty()) {
-            this.selectedProductIndex = 0;
-            this.purchaseQty = 1;
-            return;
-        }
-        if (this.selectedProductIndex < 0 || this.selectedProductIndex >= this.products.size()) {
-            this.selectedProductIndex = 0;
-        }
-        LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-        if (prod.stock() == 0) {
-            this.purchaseQty = 1;
-        } else if (prod.stock() > 0 && this.purchaseQty > prod.stock()) {
-            this.purchaseQty = prod.stock();
-        }
-        if (this.purchaseQty < 1) {
-            this.purchaseQty = 1;
-        }
-    }
-
-    /**
-     * Opens a confirmation popup before spending Localts credits.
-     */
     private void openPurchaseConfirmation() {
-        if (this.loading || this.purchasing || !canPurchaseSelected()) return;
+        if (this.controller.isLoading() || this.controller.isPurchasing() || !this.controller.canPurchaseSelected()) return;
         assert this.minecraft != null;
 
-        LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-        int qty = this.purchaseQty;
+        LocaltsProduct prod = this.controller.selectedProduct();
+        if (prod == null) return;
+        int qty = this.controller.purchaseQty();
         long total = (long) prod.priceInCredits() * qty;
-        long balance = this.user != null ? this.user.balance() : 0L;
+        LocaltsMe user = this.controller.user();
+        long balance = user != null ? user.balance() : 0L;
 
         ConfirmPopupScreen confirm = new ConfirmPopupScreen(this,
                 Component.translatable("ias.localts.buy.confirm.title"),
@@ -466,99 +253,69 @@ final class LocaltsPopupScreen extends Screen {
                 () -> {
                     //$set_screen 'this.minecraft' 'this'
                     this.minecraft.gui.setScreen(this);
-                    this.executePurchase();
+                    this.controller.executePurchase();
                 });
         //$set_screen 'this.minecraft' 'confirm'
         this.minecraft.gui.setScreen(confirm);
     }
 
-    private void executePurchase() {
-        if (this.loading || !canPurchaseSelected() || this.purchasing) return;
-        LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-        int qty = this.purchaseQty;
+    @Override
+    public void runOnUiThread(Runnable task) {
+        if (this.minecraft != null) this.minecraft.execute(task);
+    }
 
-        this.purchasing = true;
-        this.statusText = Component.translatable("ias.localts.buy.purchasing").withStyle(ChatFormatting.YELLOW);
+    @Override
+    public boolean isScreenActive() {
+        return !this.controller.isClosed() && currentScreen() == this;
+    }
+
+    @Override
+    public boolean canOpenImporter() {
+        return isScreenActive() && this.minecraft != null && this.minecraft.level == null;
+    }
+
+    @Override
+    public String apiKey() {
+        return IASConfig.localtsApiKey;
+    }
+
+    @Override
+    public String formatStatusText(ProviderStatus status) {
+        return ProvidersPopupScreen.toComponent(status).getString();
+    }
+
+    @Override
+    public void onStateChanged() {
         this.reInit();
-
-        EXECUTOR.execute(() -> {
-            LocaltsPurchaseResult purchaseResult = null;
-            try {
-                LocaltsClient client = new LocaltsClient(IASConfig.localtsApiKey);
-                purchaseResult = client.purchase(prod.id(), qty);
-                LocaltsOrder order = client.getOrder(purchaseResult.orderId());
-                List<String> rawAccounts = LocaltsClient.extractOrderAccounts(order);
-
-                LocaltsMe updatedMe = null;
-                try {
-                    updatedMe = client.getMe();
-                } catch (Throwable ignored) {
-                }
-                final LocaltsMe finalMe = updatedMe;
-                this.minecraft.execute(() -> {
-                    this.purchasing = false;
-                    if (finalMe != null) {
-                        this.user = finalMe;
-                    }
-                    // Credits are already spent. Open the importer even if the user left
-                    // this screen while the purchase was in flight.
-                    if (!rawAccounts.isEmpty()) {
-                        this.buyingMode = false;
-                        Screen cookieScreen = new CookiePopupScreen(this.parent, this.handler, this.crypt, rawAccounts);
-                        //$set_screen 'this.minecraft' 'cookieScreen'
-                        this.minecraft.gui.setScreen(cookieScreen);
-                        return;
-                    }
-                    if (this.closed || currentScreen() != this) {
-                        LOGGER.warn("IAS: Localts purchase finished without delivered accounts after the screen closed.");
-                        return;
-                    }
-                    this.buyingMode = false;
-                    this.statusText = Component.translatable("ias.localts.buy.pending").withStyle(ChatFormatting.GOLD);
-                    this.reInit();
-                    this.fetchProducts(true);
-                });
-            } catch (Throwable t) {
-                LOGGER.error("IAS: Localts purchase failed.", t);
-                final LocaltsPurchaseResult res = purchaseResult;
-                this.minecraft.execute(() -> {
-                    this.purchasing = false;
-                    if (this.closed || currentScreen() != this) {
-                        LOGGER.warn("IAS: Localts purchase failed after the screen closed.");
-                        return;
-                    }
-                    if (res != null && res.orderId() != null && !res.orderId().isEmpty()) {
-                        this.statusText = Component.literal("Purchased (Order " + res.orderId() + "), but delivery failed: " + formatError(t).getString() + ". Click Refresh to retrieve.").withStyle(ChatFormatting.GOLD);
-                    } else {
-                        this.statusText = formatError(t).withStyle(ChatFormatting.RED);
-                    }
-                    this.reInit();
-                    // Refresh stock/balance right away, especially after an out-of-stock
-                    // rejection, so the buy screen reflects reality without leaving it.
-                    this.fetchProducts(true);
-                });
-            }
-        });
     }
 
-    private static MutableComponent formatError(Throwable t) {
-        if (t == null) return Component.literal("Unknown error");
-        if (t instanceof LocaltsException) {
-            LocaltsException le = (LocaltsException) t;
-            if (le.translationKey() != null && !le.translationKey().isEmpty()) {
-                return Component.translatable(le.translationKey(), (Object[]) le.args());
-            }
-        }
-        String msg = t.getMessage();
-        return Component.literal((msg != null && !msg.isEmpty()) ? msg : t.toString());
+    @Override
+    public void onStatusChanged(ProviderStatus status) {
+        this.statusText = ProvidersPopupScreen.toComponent(status);
     }
 
-    private void importPackagedAccounts() {
-        if (this.packagedAccounts.isEmpty()) return;
-        List<String> accountsToImport = new ArrayList<>(this.packagedAccounts);
-        Screen cookieScreen = new CookiePopupScreen(this.parent, this.handler, this.crypt, accountsToImport);
+    @Override
+    public void onExitBuyingMode() {
+        this.buyingMode = false;
+    }
+
+    @Override
+    public void onOpenImporter(List<String> payloads) {
+        if (payloads == null || payloads.isEmpty() || this.minecraft == null) return;
+        Screen cookieScreen = new CookiePopupScreen(this.parent, this.handler, this.crypt, new ArrayList<>(payloads));
         //$set_screen 'this.minecraft' 'cookieScreen'
         this.minecraft.gui.setScreen(cookieScreen);
+    }
+
+    @Override
+    public void onLogWarn(String message, Throwable t) {
+        if (t != null) LOGGER.warn(message, t);
+        else LOGGER.warn(message);
+    }
+
+    @Override
+    public void onLogError(String message, Throwable t) {
+        LOGGER.error(message, t);
     }
 
     @Override
@@ -590,43 +347,43 @@ final class LocaltsPopupScreen extends Screen {
         /*graphics.drawCenteredString(this.font, this.title, (int) (this.width / 3.0F), (int) (titleY / 1.5F), 0xFF_FF_FF_FF);*/
         pose.popMatrix();
 
+        LocaltsMe user = this.controller.user();
         if (this.editingKey) {
             this.renderCenteredText(graphics, Component.translatable("ias.localts.enterKey"),
                     centerX, centerY - 42, 220, 1, 0xFF_AA_AA_AA);
         } else if (this.buyingMode) {
-            Component balComp = this.user != null
-                    ? Component.translatable("ias.localts.connected", this.user.username(), this.user.balance()).withStyle(ChatFormatting.GOLD)
+            Component balComp = user != null
+                    ? Component.translatable("ias.localts.connected", user.username(), user.balance()).withStyle(ChatFormatting.GOLD)
                     : Component.empty();
             this.renderCenteredText(graphics, balComp, centerX, centerY - 70, 230, 1, 0xFF_FF_AA_00);
 
-            if (this.products.isEmpty()) {
+            LocaltsProduct prod = this.controller.selectedProduct();
+            if (prod == null) {
                 if (this.statusText == null || this.statusText.getString().isBlank()) {
-                    Component msg = this.loading ? Component.translatable("ias.localts.loading") : Component.translatable("ias.localts.buy.noProducts");
+                    Component msg = this.controller.isLoading()
+                            ? Component.translatable("ias.localts.loading")
+                            : Component.translatable("ias.localts.buy.noProducts");
                     this.renderCenteredText(graphics, msg, centerX, centerY - 30, 230, 1, 0xFF_AA_AA_AA);
                 }
-            } else if (this.selectedProductIndex < this.products.size()) {
-                LocaltsProduct prod = this.products.get(this.selectedProductIndex);
+            } else {
                 String stockStr = prod.stock() >= 0 ? String.valueOf(prod.stock()) : "∞";
+                int qty = this.controller.purchaseQty();
+                long total = (long) prod.priceInCredits() * qty;
                 Component nameLine = Component.literal(prod.name()).withStyle(ChatFormatting.YELLOW);
                 Component priceLine = Component.translatable("ias.localts.buy.price", prod.priceInCredits(), stockStr).withStyle(ChatFormatting.YELLOW);
-                Component qtyLine = Component.translatable("ias.localts.buy.qty", this.purchaseQty);
+                Component qtyLine = Component.translatable("ias.localts.buy.qty", qty);
+                Component totalLine = Component.translatable("ias.localts.buy.total", total, user != null ? user.balance() : "---")
+                        .withStyle(user != null && user.balance() >= total ? ChatFormatting.GREEN : ChatFormatting.RED);
 
-                long total = (long) prod.priceInCredits() * this.purchaseQty;
-                Component totalLine = Component.translatable("ias.localts.buy.total", total, this.user != null ? this.user.balance() : "---")
-                        .withStyle(this.user != null && this.user.balance() >= total ? ChatFormatting.GREEN : ChatFormatting.RED);
-
-                // Keep the product name between the navigation arrows, and put the
-                // price/stock on its own line so neither can overlap the buttons.
                 this.renderCenteredText(graphics, nameLine, centerX, centerY - 54, 150, 1, 0xFF_FF_AA_00);
                 this.renderCenteredText(graphics, priceLine, centerX, centerY - 34, 220, 1, 0xFF_FF_AA_00);
                 this.renderCenteredText(graphics, qtyLine, centerX, centerY + 8, 120, 1, 0xFF_FF_FF_FF);
                 this.renderCenteredText(graphics, totalLine, centerX, centerY + 26, 220, 1, 0xFF_FF_FF_FF);
             }
 
-            // Purchase errors and progress must be visible without leaving the buy screen.
             this.renderCenteredText(graphics, this.statusText, centerX, centerY - 22, 230, 2, 0xFF_FF_FF_FF);
-        } else if (this.user != null) {
-            Component userInfo = Component.translatable("ias.localts.userInfo", this.user.username(), this.user.balance(), String.format(Locale.ROOT, "%.2f", this.user.balance() / 100.0));
+        } else if (user != null) {
+            Component userInfo = Component.translatable("ias.localts.userInfo", user.username(), user.balance(), String.format(Locale.ROOT, "%.2f", user.balance() / 100.0));
             this.renderCenteredText(graphics, userInfo, centerX, centerY - 62, 230, 1, 0xFF_55_FF_55);
             this.renderCenteredText(graphics, this.statusText, centerX, centerY - 50, 230, 2, 0xFF_FF_FF_FF);
         } else {
@@ -634,17 +391,6 @@ final class LocaltsPopupScreen extends Screen {
         }
     }
 
-    /**
-     * Draws centered, word-wrapped text, clipping it to the requested width and line count.
-     *
-     * @param graphics  Graphics context
-     * @param text      Text to draw
-     * @param centerX   Center X coordinate
-     * @param y         Top Y coordinate
-     * @param maxWidth  Maximum line width
-     * @param maxLines  Maximum number of lines
-     * @param color     Fallback text color
-     */
     //? if >=26.1 {
     private void renderCenteredText(GuiGraphicsExtractor graphics, Component text, int centerX, int y, int maxWidth, int maxLines, int color) {
     //?} else
@@ -703,7 +449,7 @@ final class LocaltsPopupScreen extends Screen {
 
     @Override
     public void onClose() {
-        this.closed = true;
+        this.controller.close();
         assert this.minecraft != null;
         //$set_screen 'this.minecraft' 'this.parent'
         this.minecraft.gui.setScreen(this.parent);

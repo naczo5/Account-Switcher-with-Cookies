@@ -6,59 +6,39 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.EnumChatFormatting;
-import org.lwjgl.Sys;
 import org.lwjgl.input.Keyboard;
-import ru.vidtu.ias.auth.localts.LocaltsClient;
-import ru.vidtu.ias.auth.localts.LocaltsException;
+import ru.vidtu.ias.auth.localts.LocaltsController;
 import ru.vidtu.ias.auth.localts.LocaltsMe;
-import ru.vidtu.ias.auth.localts.LocaltsOrder;
-import ru.vidtu.ias.auth.localts.LocaltsOrderSummary;
 import ru.vidtu.ias.auth.localts.LocaltsProduct;
-import ru.vidtu.ias.auth.localts.LocaltsPurchaseResult;
+import ru.vidtu.ias.auth.provider.ProviderStatus;
 import ru.vidtu.ias.config.IASConfig;
+import the_fireplace.ias.tools.BrowserTools;
 
-import java.awt.Desktop;
 import java.io.IOException;
-import java.net.URI;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
- * In-game Localts Store and account importing interface for Minecraft 1.8.9.
- * Allows viewing balance, purchasing alts in-game, and importing purchased accounts into IAS.
+ * In-game Localts Store screen for Minecraft 1.8.9 (Forge).
+ * Thin UI shell backed by {@link LocaltsController}.
  */
-public class GuiLocalts extends GuiScreen {
+public class GuiLocalts extends GuiScreen implements LocaltsController.Host {
     private final GuiScreen parent;
+    private final LocaltsController controller;
     private boolean editingKey;
     private boolean buyingMode;
-    private boolean loading;
-    private boolean importing;
-    private boolean purchasing;
     private boolean confirmingPurchase;
     private boolean initialRefreshTriggered;
-    private volatile boolean closed;
 
     private GuiTextField apiKeyField;
+    private String draftApiKey;
     private String statusText = "";
     private int statusColor = 0xFFFFFF;
 
-    private LocaltsMe user;
-    private final List<String> packagedAccounts = new ArrayList<String>();
-    private int packagedOrdersCount;
-
-    // Delivered accounts that arrived while this screen was closed or a world was
-    // loaded. Static so a later GuiLocalts can still import them from the menu.
-    // Only touched from the client thread.
-    private static final List<String> deferredDeliveries = new ArrayList<String>();
-
-    // Buying mode state
-    private final List<LocaltsProduct> products = new ArrayList<LocaltsProduct>();
-    private int selectedProductIndex = 0;
-    private int purchaseQty = 1;
-
     public GuiLocalts(GuiScreen parent) {
         this.parent = parent;
-        this.editingKey = IASConfig.localtsApiKey == null || IASConfig.localtsApiKey.trim().isEmpty();
+        this.controller = new LocaltsController(this);
+        this.draftApiKey = IASConfig.localtsApiKey != null ? IASConfig.localtsApiKey : "";
+        this.editingKey = !this.controller.hasApiKey();
     }
 
     @Override
@@ -68,26 +48,23 @@ public class GuiLocalts extends GuiScreen {
 
         int centerX = this.width / 2;
         int centerY = this.height / 2;
+        boolean busy = this.controller.isLoading() || this.controller.isPurchasing();
 
         if (this.editingKey) {
             this.apiKeyField = new GuiTextField(0, this.fontRendererObj, centerX - 100, centerY - 25, 200, 20);
             this.apiKeyField.setMaxStringLength(256);
             this.apiKeyField.setFocused(true);
-            if (IASConfig.localtsApiKey != null && !IASConfig.localtsApiKey.isEmpty()) {
-                this.apiKeyField.setText(IASConfig.localtsApiKey);
-            }
+            this.apiKeyField.setText(this.draftApiKey);
 
             this.buttonList.add(new GuiButton(1, centerX - 100, centerY + 2, 98, 20, I18n.format("ias.localts.connect")));
             this.buttonList.add(new GuiButton(2, centerX + 2, centerY + 2, 98, 20, I18n.format("ias.localts.getKey")));
             this.buttonList.add(new GuiButton(3, centerX - 50, centerY + 28, 100, 20, I18n.format("gui.cancel")));
         } else if (this.buyingMode) {
             this.apiKeyField = null;
-
             if (this.confirmingPurchase) {
                 GuiButton buyBtn = new GuiButton(26, centerX - 80, centerY + 32, 160, 20,
                         I18n.format("ias.localts.buy.confirm.button"));
-                boolean canBuy = canPurchaseSelected();
-                buyBtn.enabled = canBuy && !this.loading && !this.purchasing;
+                buyBtn.enabled = this.controller.canPurchaseSelected() && !busy;
                 this.buttonList.add(buyBtn);
                 this.buttonList.add(new GuiButton(27, centerX - 50, centerY + 58, 100, 20, I18n.format("gui.cancel")));
             } else {
@@ -101,60 +78,44 @@ public class GuiLocalts extends GuiScreen {
 
                 GuiButton buyBtn = new GuiButton(24, centerX - 80, centerY + 32, 160, 20,
                         I18n.format("ias.localts.buy.confirm"));
-                boolean canBuy = canPurchaseSelected();
-                buyBtn.enabled = canBuy && !this.loading && !this.purchasing;
+                buyBtn.enabled = this.controller.canPurchaseSelected() && !busy;
                 this.buttonList.add(buyBtn);
 
                 this.buttonList.add(new GuiButton(25, centerX - 50, centerY + 58, 100, 20, I18n.format("gui.back")));
             }
         } else {
             this.apiKeyField = null;
-
             int btnW = 160;
-            // Buy Alts button
+
             GuiButton buyAltsBtn = new GuiButton(10, centerX - btnW / 2, centerY - 24, btnW, 20, I18n.format("ias.localts.buy"));
-            buyAltsBtn.enabled = !this.loading && !this.importing;
+            buyAltsBtn.enabled = !this.controller.isLoading();
             this.buttonList.add(buyAltsBtn);
 
-            // Import Accounts button
-            int importableCount = importableAccounts().size();
-            String importLabel = I18n.format("ias.localts.importAccounts", importableCount);
-            GuiButton importBtn = new GuiButton(11, centerX - btnW / 2, centerY, btnW, 20, importLabel);
-            importBtn.enabled = importableCount > 0 && !this.loading && !this.importing;
+            int importableCount = this.controller.importableAccounts().size();
+            GuiButton importBtn = new GuiButton(11, centerX - btnW / 2, centerY, btnW, 20,
+                    I18n.format("ias.localts.importAccounts", importableCount));
+            importBtn.enabled = importableCount > 0 && !this.controller.isLoading();
             this.buttonList.add(importBtn);
 
-            // Row with Refresh, Store, Key
             int rowY = centerY + 26;
             GuiButton refreshBtn = new GuiButton(12, centerX - 98, rowY, 62, 20, I18n.format("ias.localts.refresh"));
-            refreshBtn.enabled = !this.loading && !this.purchasing && !this.importing;
+            refreshBtn.enabled = !busy;
             this.buttonList.add(refreshBtn);
             this.buttonList.add(new GuiButton(13, centerX - 32, rowY, 64, 20, I18n.format("ias.localts.store")));
             this.buttonList.add(new GuiButton(14, centerX + 36, rowY, 62, 20, I18n.format("ias.localts.keyBtn")));
-
-            // Back button
             this.buttonList.add(new GuiButton(15, centerX - 50, centerY + 50, 100, 20, I18n.format("gui.back")));
 
-            if (!this.initialRefreshTriggered && this.user == null && !this.loading) {
+            if (!this.initialRefreshTriggered && this.controller.user() == null && !this.controller.isLoading()) {
                 this.initialRefreshTriggered = true;
-                refreshData();
+                this.controller.refreshData();
             }
         }
-    }
-
-    private boolean canPurchaseSelected() {
-        if (this.products.isEmpty() || this.selectedProductIndex >= this.products.size()) return false;
-        LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-        if (prod.stock() >= 0 && prod.stock() < this.purchaseQty) return false;
-        if (this.purchaseQty < 1) return false;
-        if (this.user == null) return false;
-        long totalCost = (long) prod.priceInCredits() * this.purchaseQty;
-        return this.user.balance() >= totalCost;
     }
 
     @Override
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
-        this.closed = true;
+        this.controller.close();
         super.onGuiClosed();
     }
 
@@ -162,6 +123,7 @@ public class GuiLocalts extends GuiScreen {
     protected void keyTyped(char typedChar, int keyCode) throws IOException {
         if (this.editingKey && this.apiKeyField != null) {
             this.apiKeyField.textboxKeyTyped(typedChar, keyCode);
+            this.draftApiKey = this.apiKeyField.getText();
             if (keyCode == Keyboard.KEY_RETURN) {
                 saveApiKey();
                 return;
@@ -178,7 +140,7 @@ public class GuiLocalts extends GuiScreen {
                 initGui();
                 return;
             }
-            if (this.editingKey && IASConfig.localtsApiKey != null && !IASConfig.localtsApiKey.isEmpty()) {
+            if (this.editingKey && this.controller.hasApiKey()) {
                 this.editingKey = false;
                 initGui();
                 return;
@@ -208,71 +170,54 @@ public class GuiLocalts extends GuiScreen {
     protected void actionPerformed(GuiButton button) throws IOException {
         if (!button.enabled) return;
 
-        if (button.id == 1) { // Connect
+        if (button.id == 1) {
             saveApiKey();
-        } else if (button.id == 2) { // Get API Key
-            openUrl("https://localts.store/user/settings#api-keys");
-        } else if (button.id == 3) { // Cancel
-            if (IASConfig.localtsApiKey != null && !IASConfig.localtsApiKey.isEmpty()) {
+        } else if (button.id == 2) {
+            BrowserTools.openUrl("https://localts.store/user/settings#api-keys");
+        } else if (button.id == 3) {
+            if (this.controller.hasApiKey()) {
                 this.editingKey = false;
                 initGui();
             } else {
                 this.mc.displayGuiScreen(this.parent);
             }
-        } else if (button.id == 10) { // Buy Alts
+        } else if (button.id == 10) {
             this.buyingMode = true;
             this.confirmingPurchase = false;
-            this.purchaseQty = 1;
+            this.controller.resetQty();
             initGui();
-            // Always re-fetch on entry so stale stock values cannot enable a purchase
-            // that the server will reject as out of stock.
-            fetchProducts(false);
-        } else if (button.id == 11) { // Import Accounts
-            importPackagedAccounts();
-        } else if (button.id == 12) { // Refresh
-            refreshData();
-        } else if (button.id == 13) { // Store (open browser)
-            openUrl("https://localts.store/store");
-        } else if (button.id == 14) { // Edit API Key
+            this.controller.fetchProducts(false);
+        } else if (button.id == 11) {
+            this.controller.importPackagedAccounts();
+        } else if (button.id == 12) {
+            this.controller.refreshData();
+        } else if (button.id == 13) {
+            BrowserTools.openUrl("https://localts.store/store");
+        } else if (button.id == 14) {
+            this.draftApiKey = IASConfig.localtsApiKey != null ? IASConfig.localtsApiKey : "";
             this.editingKey = true;
             initGui();
-        } else if (button.id == 15) { // Back
+        } else if (button.id == 15) {
             this.mc.displayGuiScreen(this.parent);
-        } else if (button.id == 20) { // Prev product
-            if (!this.products.isEmpty()) {
-                this.selectedProductIndex = (this.selectedProductIndex - 1 + this.products.size()) % this.products.size();
-                this.purchaseQty = 1;
-                initGui();
-            }
-        } else if (button.id == 21) { // Next product
-            if (!this.products.isEmpty()) {
-                this.selectedProductIndex = (this.selectedProductIndex + 1) % this.products.size();
-                this.purchaseQty = 1;
-                initGui();
-            }
-        } else if (button.id == 22) { // Qty -
-            if (this.purchaseQty > 1) {
-                this.purchaseQty--;
-                initGui();
-            }
-        } else if (button.id == 23) { // Qty +
-            if (!this.products.isEmpty() && this.selectedProductIndex < this.products.size()) {
-                LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-                if (prod.stock() < 0 || this.purchaseQty < prod.stock()) {
-                    this.purchaseQty++;
-                    initGui();
-                }
-            }
-        } else if (button.id == 24) { // Ask for confirmation before buying
+        } else if (button.id == 20) {
+            if (this.controller.prevProduct()) initGui();
+        } else if (button.id == 21) {
+            if (this.controller.nextProduct()) initGui();
+        } else if (button.id == 22) {
+            if (this.controller.decrementQty()) initGui();
+        } else if (button.id == 23) {
+            if (this.controller.incrementQty()) initGui();
+        } else if (button.id == 24) {
             this.confirmingPurchase = true;
             initGui();
-        } else if (button.id == 25) { // Back from buy
+        } else if (button.id == 25) {
             this.buyingMode = false;
             this.confirmingPurchase = false;
             initGui();
-        } else if (button.id == 26) { // Confirm purchase
-            executePurchase();
-        } else if (button.id == 27) { // Cancel purchase confirmation
+        } else if (button.id == 26) {
+            this.confirmingPurchase = false;
+            this.controller.executePurchase();
+        } else if (button.id == 27) {
             this.confirmingPurchase = false;
             initGui();
         }
@@ -282,335 +227,75 @@ public class GuiLocalts extends GuiScreen {
         if (this.apiKeyField == null) return;
         String key = this.apiKeyField.getText().trim();
         if (key.isEmpty()) {
-            this.statusText = I18n.format("ias.error.localts.missingKey");
-            this.statusColor = 0xFF5555;
+            this.controller.setStatus(ProviderStatus.translatable(ProviderStatus.Tone.ERROR, "ias.error.localts.missingKey"));
             return;
         }
         IASConfig.localtsApiKey = key;
         IASConfig.save(this.mc.mcDataDir);
         this.editingKey = false;
-        this.user = null;
-        this.packagedAccounts.clear();
-        this.packagedOrdersCount = 0;
-        this.statusText = I18n.format("ias.localts.connecting");
-        this.statusColor = 0xFFFF55;
+        this.initialRefreshTriggered = true;
+        this.controller.resetForNewApiKey();
         initGui();
-        refreshData();
+        this.controller.refreshData();
     }
 
-    private void refreshData() {
-        if (this.loading || this.purchasing || this.importing || IASConfig.localtsApiKey == null || IASConfig.localtsApiKey.trim().isEmpty()) return;
-        this.loading = true;
-        this.statusText = I18n.format("ias.localts.loading");
-        this.statusColor = 0xFFFF55;
-
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    LocaltsClient client = new LocaltsClient(IASConfig.localtsApiKey);
-                    final LocaltsMe me = client.getMe();
-                    final List<LocaltsProduct> prods = client.getProducts();
-
-                    List<LocaltsOrderSummary> orders = client.listAllOrders();
-                    final List<String> accounts = new ArrayList<String>();
-                    int pkgOrders = 0;
-                    int skippedOrders = 0;
-
-                    for (LocaltsOrderSummary summary : orders) {
-                        if (closed) return;
-                        try {
-                            LocaltsOrder order = client.getOrder(summary.id());
-                            if (order.hasPackagedItems()) {
-                                List<String> extracted = LocaltsClient.extractOrderAccounts(order);
-                                if (!extracted.isEmpty()) {
-                                    accounts.addAll(extracted);
-                                    pkgOrders++;
-                                }
-                            }
-                        } catch (Throwable t) {
-                            skippedOrders++;
-                            System.err.println("IAS: Unable to load Localts order " + summary.id() + ": " + t);
-                        }
-                    }
-
-                    final int finalPkgOrders = pkgOrders;
-                    final int finalSkippedOrders = skippedOrders;
-                    Minecraft.getMinecraft().addScheduledTask(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (closed) return;
-                            user = me;
-                            products.clear();
-                            products.addAll(prods);
-                            packagedAccounts.clear();
-                            packagedAccounts.addAll(accounts);
-                            packagedOrdersCount = finalPkgOrders;
-                            loading = false;
-                            if (finalSkippedOrders > 0) {
-                                statusText = I18n.format("ias.localts.ready.partial", packagedAccounts.size(), packagedOrdersCount, finalSkippedOrders);
-                                statusColor = 0xFFFF55;
-                            } else {
-                                statusText = I18n.format("ias.localts.ready", packagedAccounts.size(), packagedOrdersCount);
-                                statusColor = 0x55FF55;
-                            }
-                            initGui();
-                        }
-                    });
-                } catch (final Throwable t) {
-                    Minecraft.getMinecraft().addScheduledTask(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (closed) return;
-                            loading = false;
-                            statusText = formatError(t);
-                            statusColor = 0xFF5555;
-                            initGui();
-                        }
-                    });
-                }
-            }
-        }, "IAS-Localts-Refresh").start();
+    @Override
+    public void runOnUiThread(Runnable task) {
+        Minecraft.getMinecraft().addScheduledTask(task);
     }
 
-    private void fetchProducts(final boolean preserveStatus) {
-        if (this.loading || this.purchasing) return;
-        this.loading = true;
-        if (!preserveStatus) {
-            this.statusText = I18n.format("ias.localts.loading");
-            this.statusColor = 0xFFFF55;
-        }
-        initGui();
-
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    LocaltsClient client = new LocaltsClient(IASConfig.localtsApiKey);
-                    final List<LocaltsProduct> prods = client.getProducts();
-                    LocaltsMe updatedMe = null;
-                    try {
-                        updatedMe = client.getMe();
-                    } catch (Throwable ignored) {
-                    }
-                    final LocaltsMe finalMe = updatedMe;
-                    Minecraft.getMinecraft().addScheduledTask(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (closed) return;
-                            products.clear();
-                            products.addAll(prods);
-                            if (finalMe != null) {
-                                user = finalMe;
-                            }
-                            clampSelection();
-                            loading = false;
-                            if (!preserveStatus) {
-                                statusText = "";
-                            }
-                            initGui();
-                        }
-                    });
-                } catch (final Throwable t) {
-                    Minecraft.getMinecraft().addScheduledTask(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (closed) return;
-                            loading = false;
-                            if (!preserveStatus) {
-                                statusText = formatError(t);
-                                statusColor = 0xFF5555;
-                            }
-                            initGui();
-                        }
-                    });
-                }
-            }
-        }, "IAS-Localts-Products").start();
+    @Override
+    public boolean isScreenActive() {
+        return !this.controller.isClosed();
     }
 
-    private void clampSelection() {
-        if (this.products.isEmpty()) {
-            this.selectedProductIndex = 0;
-            this.purchaseQty = 1;
-            return;
-        }
-        if (this.selectedProductIndex < 0 || this.selectedProductIndex >= this.products.size()) {
-            this.selectedProductIndex = 0;
-        }
-        LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-        if (prod.stock() == 0) {
-            this.purchaseQty = 1;
-        } else if (prod.stock() > 0 && this.purchaseQty > prod.stock()) {
-            this.purchaseQty = prod.stock();
-        }
-        if (this.purchaseQty < 1) {
-            this.purchaseQty = 1;
-        }
-    }
-
-    private void executePurchase() {
-        if (this.loading || !canPurchaseSelected() || this.purchasing || this.importing) return;
-        final LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-        final int qty = this.purchaseQty;
-
-        this.purchasing = true;
-        this.confirmingPurchase = false;
-        this.statusText = I18n.format("ias.localts.buy.purchasing");
-        this.statusColor = 0xFFFF55;
-        initGui();
-
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                LocaltsPurchaseResult purchaseResult = null;
-                try {
-                    LocaltsClient client = new LocaltsClient(IASConfig.localtsApiKey);
-                    purchaseResult = client.purchase(prod.id(), qty);
-                    LocaltsOrder order = client.getOrder(purchaseResult.orderId());
-                    final List<String> rawAccounts = LocaltsClient.extractOrderAccounts(order);
-
-                    LocaltsMe updatedMe = null;
-                    try {
-                        updatedMe = client.getMe();
-                    } catch (Throwable ignored) {
-                    }
-                    final LocaltsMe finalMe = updatedMe;
-
-                    Minecraft.getMinecraft().addScheduledTask(new Runnable() {
-                        @Override
-                        public void run() {
-                            purchasing = false;
-                            if (finalMe != null) {
-                                user = finalMe;
-                            }
-                            // Credits are already spent, so never drop the delivery: hand it to the
-                            // importer when this screen can legally replace itself, otherwise keep it
-                            // for the Localts menu instead of opening a screen over a loaded world.
-                            if (!rawAccounts.isEmpty()) {
-                                buyingMode = false;
-                                if (canOpenImporter()) {
-                                    openPayloadImport(rawAccounts);
-                                    return;
-                                }
-                                deferredDeliveries.addAll(rawAccounts);
-                                System.err.println("IAS: Localts delivered " + rawAccounts.size()
-                                        + " account(s) outside the store screen; use Import Accounts in the Localts menu.");
-                                if (!closed) {
-                                    initGui();
-                                }
-                                return;
-                            }
-                            if (closed) {
-                                System.err.println("IAS: Localts purchase finished without delivered accounts after the screen closed.");
-                                return;
-                            }
-                            buyingMode = false;
-                            statusText = I18n.format("ias.localts.buy.pending");
-                            statusColor = 0xFFAA00;
-                            initGui();
-                            fetchProducts(true);
-                        }
-                    });
-                } catch (final Throwable t) {
-                    final LocaltsPurchaseResult res = purchaseResult;
-                    Minecraft.getMinecraft().addScheduledTask(new Runnable() {
-                        @Override
-                        public void run() {
-                            purchasing = false;
-                            if (closed) {
-                                System.err.println("IAS: Localts purchase failed after the screen closed: " + formatError(t));
-                                return;
-                            }
-                            if (res != null && res.orderId() != null && !res.orderId().isEmpty()) {
-                                statusText = "Order " + res.orderId() + " created, delivery failed: " + formatError(t) + ". Click Refresh to retrieve.";
-                                statusColor = 0xFFAA00;
-                            } else {
-                                statusText = formatError(t);
-                                statusColor = 0xFF5555;
-                            }
-                            initGui();
-                            // Refresh stock/balance right away, especially after an out-of-stock
-                            // rejection, so the buy screen reflects reality without leaving it.
-                            fetchProducts(true);
-                        }
-                    });
-                }
-            }
-        }, "IAS-Localts-Purchase").start();
-    }
-
-    private void importPackagedAccounts() {
-        List<String> payloads = importableAccounts();
-        if (payloads.isEmpty() || this.importing || this.purchasing) return;
-        openPayloadImport(payloads);
-        // The importer owns these payloads now; offering them again would re-import
-        // the same accounts for the rest of the session.
-        deferredDeliveries.removeAll(payloads);
-    }
-
-    /**
-     * Payloads the store menu can hand to the importer: accounts packaged by the
-     * server plus deliveries that arrived while the player was elsewhere.
-     *
-     * @return Combined payloads without duplicates
-     */
-    private List<String> importableAccounts() {
-        List<String> combined = new ArrayList<String>(this.packagedAccounts);
-        for (String payload : deferredDeliveries) {
-            if (!combined.contains(payload)) {
-                combined.add(payload);
-            }
-        }
-        return combined;
-    }
-
-    /**
-     * @return true when this screen may hand a delivery to the importer
-     */
-    private boolean canOpenImporter() {
+    @Override
+    public boolean canOpenImporter() {
         Minecraft mc = Minecraft.getMinecraft();
-        return !this.closed && mc.currentScreen == this && mc.thePlayer == null;
+        return !this.controller.isClosed() && mc.currentScreen == this && mc.thePlayer == null;
     }
 
-    /**
-     * Hands purchased or packaged payloads to the cookie importer so failures,
-     * rate-limit retries, and the scrollable failure list stay visible.
-     *
-     * @param payloads Raw token or cookie texts
-     */
-    private void openPayloadImport(List<String> payloads) {
+    @Override
+    public String apiKey() {
+        return IASConfig.localtsApiKey;
+    }
+
+    @Override
+    public String formatStatusText(ProviderStatus status) {
+        return GuiProviders.formatStatus(status);
+    }
+
+    @Override
+    public void onStateChanged() {
+        initGui();
+    }
+
+    @Override
+    public void onStatusChanged(ProviderStatus status) {
+        this.statusText = GuiProviders.formatStatus(status);
+        this.statusColor = status != null ? status.tone().rgb() : 0xFFFFFF;
+    }
+
+    @Override
+    public void onExitBuyingMode() {
+        this.buyingMode = false;
+    }
+
+    @Override
+    public void onOpenImporter(List<String> payloads) {
         GuiCookieImport screen = new GuiCookieImport(this.parent, true);
         this.mc.displayGuiScreen(screen);
         screen.beginPayloads(payloads);
     }
 
-    private static String formatError(Throwable t) {
-        if (t == null) return "Unknown error";
-        if (t instanceof LocaltsException) {
-            LocaltsException le = (LocaltsException) t;
-            if (le.translationKey() != null && !le.translationKey().isEmpty()) {
-                try {
-                    return I18n.format(le.translationKey(), le.args());
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        String msg = t.getMessage();
-        return (msg != null && !msg.isEmpty()) ? msg : t.toString();
+    @Override
+    public void onLogWarn(String message, Throwable t) {
+        System.err.println(t != null ? (message + " " + t) : message);
     }
 
-    private static void openUrl(String url) {
-        try {
-            Sys.openURL(url);
-        } catch (Throwable t) {
-            try {
-                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                    Desktop.getDesktop().browse(new URI(url));
-                }
-            } catch (Throwable ignored) {
-            }
-        }
+    @Override
+    public void onLogError(String message, Throwable t) {
+        System.err.println(t != null ? (message + " " + t) : message);
     }
 
     private void drawWrappedCentered(String text, int centerX, int y, int color) {
@@ -630,6 +315,7 @@ public class GuiLocalts extends GuiScreen {
 
         int centerX = this.width / 2;
         int centerY = this.height / 2;
+        LocaltsMe user = this.controller.user();
 
         if (this.editingKey) {
             this.drawCenteredString(this.fontRendererObj, I18n.format("ias.localts.title"), centerX, centerY - 60, 0xFFFFFF);
@@ -638,49 +324,48 @@ public class GuiLocalts extends GuiScreen {
                 this.apiKeyField.drawTextBox();
             }
         } else if (this.buyingMode) {
-            String balanceStr = this.user != null ? String.valueOf(this.user.balance()) : "---";
+            String balanceStr = user != null ? String.valueOf(user.balance()) : "---";
+            LocaltsProduct prod = this.controller.selectedProduct();
+            int qty = this.controller.purchaseQty();
 
             if (this.confirmingPurchase) {
                 this.drawCenteredString(this.fontRendererObj, I18n.format("ias.localts.buy.confirm.title"),
                         centerX, centerY - 64, 0xFFFFFF);
-                if (!this.products.isEmpty() && this.selectedProductIndex < this.products.size()) {
-                    LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-                    long totalCost = (long) prod.priceInCredits() * this.purchaseQty;
-                    String prompt = I18n.format("ias.localts.buy.confirm.prompt", this.purchaseQty,
-                            prod.name(), totalCost, balanceStr);
+                if (prod != null) {
+                    long totalCost = (long) prod.priceInCredits() * qty;
+                    String prompt = I18n.format("ias.localts.buy.confirm.prompt", qty, prod.name(), totalCost, balanceStr);
                     this.drawWrappedCentered(prompt, centerX, centerY - 40, 0xFFFFFF);
                 }
             } else {
                 this.drawCenteredString(this.fontRendererObj, I18n.format("ias.localts.buy.title"),
                         centerX, centerY - 64, 0xFFFFFF);
 
-                if (this.products.isEmpty()) {
-                    String msg = this.loading ? I18n.format("ias.localts.loading") : I18n.format("ias.localts.buy.noProducts");
+                if (prod == null) {
+                    String msg = this.controller.isLoading() ? I18n.format("ias.localts.loading") : I18n.format("ias.localts.buy.noProducts");
                     this.drawCenteredString(this.fontRendererObj, msg, centerX, centerY - 30, 0xAAAAAA);
-                } else if (this.selectedProductIndex < this.products.size()) {
-                    LocaltsProduct prod = this.products.get(this.selectedProductIndex);
-
+                } else {
                     String stockStr = prod.stock() >= 0 ? String.valueOf(prod.stock()) : "∞";
                     String nameLine = this.fontRendererObj.trimStringToWidth(prod.name(), 150);
                     String priceLine = this.fontRendererObj.trimStringToWidth(I18n.format("ias.localts.buy.price", prod.priceInCredits(), stockStr), 220);
                     this.drawCenteredString(this.fontRendererObj, nameLine, centerX, centerY - 48, 0xFFFFAA);
                     this.drawCenteredString(this.fontRendererObj, priceLine, centerX, centerY - 28, 0xFFFFAA);
+                    this.drawCenteredString(this.fontRendererObj, I18n.format("ias.localts.buy.qty", qty), centerX, centerY + 8, 0xFFFFFF);
 
-                    this.drawCenteredString(this.fontRendererObj, I18n.format("ias.localts.buy.qty", this.purchaseQty), centerX, centerY + 8, 0xFFFFFF);
-
-                    long totalCost = (long) prod.priceInCredits() * this.purchaseQty;
-                    boolean affordable = this.user != null && this.user.balance() >= totalCost;
+                    long totalCost = (long) prod.priceInCredits() * qty;
+                    boolean affordable = user != null && user.balance() >= totalCost;
                     String totalLine = I18n.format("ias.localts.buy.total", totalCost, balanceStr);
-                    this.drawCenteredString(this.fontRendererObj, (affordable ? EnumChatFormatting.YELLOW : EnumChatFormatting.RED) + totalLine, centerX, centerY + 20, 0xFFFFFF);
+                    this.drawCenteredString(this.fontRendererObj,
+                            (affordable ? EnumChatFormatting.YELLOW : EnumChatFormatting.RED) + totalLine,
+                            centerX, centerY + 20, 0xFFFFFF);
                 }
             }
         } else {
             this.drawCenteredString(this.fontRendererObj, I18n.format("ias.localts.title"), centerX, centerY - 64, 0xFFFFFF);
-
-            if (this.user != null) {
-                String userHeader = this.fontRendererObj.trimStringToWidth(I18n.format("ias.localts.connected", this.user.username(), this.user.balance()), this.width - 40);
+            if (user != null) {
+                String userHeader = this.fontRendererObj.trimStringToWidth(
+                        I18n.format("ias.localts.connected", user.username(), user.balance()), this.width - 40);
                 this.drawCenteredString(this.fontRendererObj, EnumChatFormatting.GREEN + userHeader, centerX, centerY - 48, 0xFFFFFF);
-            } else if (this.loading) {
+            } else if (this.controller.isLoading()) {
                 this.drawCenteredString(this.fontRendererObj, I18n.format("ias.localts.connecting"), centerX, centerY - 48, 0xFFFF55);
             }
         }

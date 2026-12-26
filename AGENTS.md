@@ -5,7 +5,7 @@ This is the operating guide for agents and contributors working in this reposito
 ## Project overview
 
 - Fork of **In-Game Account Switcher (IAS)** for Minecraft Java Edition.
-- Adds cookie-alt / `M.C...` refresh-token / Minecraft access-token (MCA JWT) importing, Localts marketplace integration, batch importing, and multi-version builds.
+- Adds cookie-alt / `M.C...` refresh-token / Minecraft access-token (MCA JWT) importing, Localts and RaveAlts provider integrations, batch importing, and multi-version builds.
 - License: LGPL-3.0. Keep existing copyright headers intact.
 
 ## Maintained versions
@@ -31,7 +31,9 @@ The maintained versions are **1.8.9 Forge, 1.8.9 Ornithe, 1.21.11, 26.2, 26.3, a
 | `src/_legacy/_shared/ru/vidtu/ias/auth/cookie/` | Modern `CookieParser` (Netscape, Localts, cookie-header formats). |
 | `src/_legacy/_shared/ru/vidtu/ias/auth/TokenImporter.java` | Modern bare-token import and OAuth-client fallback. |
 | `src/_legacy/_shared/ru/vidtu/ias/auth/microsoft/` | Modern Microsoft/OAuth/SISU pipeline. |
-| `src/_legacy/_shared/ru/vidtu/ias/auth/localts/` | Localts API client and order parsing. |
+| `src/_legacy/_shared/ru/vidtu/ias/auth/provider/` | Shared provider HTTP/JSON utilities (`ProviderHttp`) and UI-independent status banners (`ProviderStatus`). |
+| `src/_legacy/_shared/ru/vidtu/ias/auth/localts/` | Localts API client, order parsing, and shared `LocaltsController`. |
+| `src/_legacy/_shared/ru/vidtu/ias/auth/ravealts/` | RaveAlts Alts API client (`https://ravealts.com/alts`), models, and shared `RaveAltsController`. |
 | `src/_legacy/<mcver>/{root,fabric,forge,neoforge}/` | Version-specific overrides for older legacy targets (some newer legacy versions build from `src/main` + `_shared`). |
 | `src/1.8.9-shared/java/` | **Shared 1.8.9 sources** — Minecraft-free classes (`Config`, `EncryptionTools`-adjacent tools, `CookieAuth`/`CookieParser`/`TokenImporter`, `ExtendedAccountData`, `AltDatabase`, `HttpTools`, `JavaTools`, MS auth requests, AWT/Swing file dialogs) compiled into both 1.8.9 builds. |
 | `forge-1.8/src/main/java/` | Standalone 1.8.9 implementation (Forge), loader-specific files only. |
@@ -48,7 +50,7 @@ The maintained versions are **1.8.9 Forge, 1.8.9 Ornithe, 1.21.11, 26.2, 26.3, a
 
 **Modern changes are not automatically included in 1.8.9.**
 
-- `forge-1.8` only copies `auth/hypixel/**` and `auth/localts/**` from `src/_legacy/_shared` into its build (`forge-1.8/build.gradle`, task `copyHypixelSources`). `ornithe-1.8` copies the same two packages from the same source in its own `build.gradle`.
+- `forge-1.8` copies `auth/hypixel/**`, `auth/provider/**`, `auth/localts/**`, and `auth/ravealts/**` from `src/_legacy/_shared` into its build (`forge-1.8/build.gradle`, task `copyHypixelSources`). `ornithe-1.8` copies the same packages from the same source in its own `build.gradle`.
 - The 1.8.9 importer uses its own `GuiCookieImport` (per module) and the shared `src/1.8.9-shared/java/ru/vidtu/iasfork/cookie/` `CookieParser`, `TokenImporter`, `CookieAuth` (private `MsaTokens`, public `MinecraftProfile`) and `MsaTokens`/`GetRequest`/`PostRequest` — compiled into both builds.
 - When changing import UX or batch behavior, update `CookiePopupScreen.java` **and both** `forge-1.8/.../GuiCookieImport.java` and `ornithe-1.8/.../GuiCookieImport.java`, unless the change is explicitly modern-only.
 - Modern translation keys go in `src/main/resources/assets/ias/lang/en_us.json`; 1.8.9 keys go in `forge-1.8/src/main/resources/assets/ias/lang/en_us.lang` and `ornithe-1.8/src/main/resources/assets/ias/lang/en_us.lang`.
@@ -70,7 +72,7 @@ Commands:
 # Full modern build (jars in build/libs/)
 ./gradlew assemble
 
-# Parser tests (expect 10/10 CookieParser + 11/11 LocaltsClient)
+# Parser tests (expect 10/10 CookieParser + 11/11 LocaltsClient + 12/12 RaveAltsClient)
 ./tests/run-parser-tests
 
 # Standalone Forge 1.8.9 build (jar in forge-1.8/build/libs/)
@@ -112,12 +114,12 @@ Always compile **26.4.1, 26.3, 26.2, and 1.21.11** after touching shared/modern 
 
 ## Versioning and release
 
-- Version: `gradle.properties` → `version=3.5.3`.
+- Version: `gradle.properties` → `version=3.5.4`.
 - Also update when bumping:
   - `README.md` and `README.zh-CN.md` artifact names.
   - `forge-1.8/build.gradle` (`version = '<version>+1.8.9-forge'`).
   - `ornithe-1.8/build.gradle` (`version = '<version>+1.8.9-oneclient'`).
-  - `src/_legacy/_shared/ru/vidtu/ias/auth/localts/LocaltsClient.java` (`USER_AGENT`).
+  - `src/_legacy/_shared/ru/vidtu/ias/auth/provider/ProviderHttp.java` (`USER_AGENT`).
   - Any `CookieIAS-<version>` docs.
 - CI:
   - `.github/workflows/main.yml` builds modern + parser tests + Forge 1.8.9 + Ornithe 1.8.9 on pushes to `main`.

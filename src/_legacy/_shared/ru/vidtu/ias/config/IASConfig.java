@@ -271,6 +271,13 @@ public final class IASConfig {
     public static String localtsApiKey = "";
 
     /**
+     * Optional RaveAlts API key ({@code https://ravealts.com/settings})
+     * used to check credits, purchase accounts, view history, and fetch extended account data.
+     */
+    @Nullable
+    public static String raveAltsApiKey = "";
+
+    /**
      * Creates a new config for GSON.
      */
     @Contract(pure = true)
@@ -329,6 +336,7 @@ public final class IASConfig {
             // Hacky JSON reading.
             GSON.fromJson(json, IASConfig.class);
             localtsApiKey = readString(json, "localtsApiKey", localtsApiKey);
+            raveAltsApiKey = readString(json, "raveAltsApiKey", raveAltsApiKey);
             liquidProxyHost = readString(json, "liquidProxyHost", liquidProxyHost);
             liquidProxyUsername = readString(json, "liquidProxyUsername", liquidProxyUsername);
             liquidProxyPassword = readString(json, "liquidProxyPassword", liquidProxyPassword);
@@ -348,7 +356,7 @@ public final class IASConfig {
             // Rewrite so new keys (proxy, API key, etc.) show up in the file.
             if (!json.has("hypixelCheckProxy") || !json.has("hypixelApiKey")
                     || !json.has("liquidProxyHost") || !json.has("liquidProxyRoute")
-                    || !json.has("localtsApiKey")) {
+                    || !json.has("localtsApiKey") || !json.has("raveAltsApiKey")) {
                 save(path);
             }
 

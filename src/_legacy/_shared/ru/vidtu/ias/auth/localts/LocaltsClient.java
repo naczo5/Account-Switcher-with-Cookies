@@ -24,13 +24,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import ru.vidtu.ias.auth.provider.ProviderHttp;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -64,12 +63,12 @@ public final class LocaltsClient {
     /**
      * Standard request timeout in milliseconds.
      */
-    public static final int TIMEOUT_MS = 15000;
+    public static final int TIMEOUT_MS = ProviderHttp.TIMEOUT_MS;
 
     /**
      * Browser-like User-Agent to avoid generic automated client blocks.
      */
-    public static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 CookieIAS/3.5.3";
+    public static final String USER_AGENT = ProviderHttp.USER_AGENT;
 
     private final String apiKey;
     private final String baseUrl;
@@ -91,11 +90,7 @@ public final class LocaltsClient {
      */
     public LocaltsClient(String apiKey, String baseUrl) {
         this.apiKey = apiKey != null ? apiKey.trim() : "";
-        String normalized = baseUrl != null ? baseUrl.trim() : DEFAULT_BASE_URL;
-        while (normalized.endsWith("/")) {
-            normalized = normalized.substring(0, normalized.length() - 1);
-        }
-        this.baseUrl = normalized;
+        this.baseUrl = ProviderHttp.normalizeBaseUrl(baseUrl, DEFAULT_BASE_URL);
     }
 
     public String apiKey() {
@@ -294,14 +289,7 @@ public final class LocaltsClient {
     private JsonObject sendJson(String method, String urlStr, byte[] body, String contentType, String operation) {
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(urlStr);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod(method);
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
-            conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("Accept", "application/json");
+            conn = ProviderHttp.openJsonConnection(method, urlStr, TIMEOUT_MS, TIMEOUT_MS);
 
             if (!this.apiKey.isEmpty()) {
                 conn.setRequestProperty("X-API-Key", this.apiKey);
@@ -339,7 +327,7 @@ public final class LocaltsClient {
                 handleHttpError(conn, code);
             }
 
-            String respBody = readStream(conn.getInputStream());
+            String respBody = ProviderHttp.readStream(conn.getInputStream());
             if (respBody.trim().isEmpty()) {
                 throw new JsonParseException("Received empty response body from " + operation);
             }
@@ -350,7 +338,8 @@ public final class LocaltsClient {
             JsonObject obj = parsed.getAsJsonObject();
             if (obj.has("success")) {
                 JsonElement successElem = obj.get("success");
-                if (successElem != null && !successElem.isJsonNull() && successElem.isJsonPrimitive() && !successElem.getAsBoolean()) {
+                if (successElem != null && !successElem.isJsonNull() && successElem.isJsonPrimitive()
+                        && successElem.getAsJsonPrimitive().isBoolean() && !successElem.getAsBoolean()) {
                     String error = optString(obj, "error", "Operation failed");
                     if (isOutOfStock(error)) {
                         throw new LocaltsException(error, "ias.localts.buy.outOfStock");
@@ -360,11 +349,11 @@ public final class LocaltsClient {
             }
             return obj;
         } catch (LocaltsException e) {
-            if (conn != null) conn.disconnect();
             throw e;
         } catch (Throwable t) {
-            if (conn != null) conn.disconnect();
             throw new LocaltsException("Localts request failed: " + t.getMessage(), t, "ias.error.localts.network", t.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -381,7 +370,7 @@ public final class LocaltsClient {
         if (code == 429) {
             throw new LocaltsException("Rate limited by Localts (HTTP 429).", "ias.error.rateLimited");
         }
-        String errText = readStream(conn.getErrorStream());
+        String errText = ProviderHttp.readStream(conn.getErrorStream());
         String extractedMsg = null;
         try {
             JsonElement elem = new JsonParser().parse(errText);
@@ -416,75 +405,28 @@ public final class LocaltsClient {
                 || lower.contains("insufficient stock");
     }
 
-    private static String readStream(InputStream is) throws IOException {
-        if (is == null) return "";
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = is.read(buf)) != -1) {
-                baos.write(buf, 0, n);
-            }
-            return new String(baos.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            is.close();
-        }
-    }
-
     public static String optString(JsonObject obj, String key, String def) {
-        if (obj == null || !obj.has(key)) return def;
-        JsonElement elem = obj.get(key);
-        return (elem != null && !elem.isJsonNull() && elem.isJsonPrimitive()) ? elem.getAsString() : def;
+        return ProviderHttp.optString(obj, key, def);
     }
 
     public static long optLong(JsonObject obj, String key, long def) {
-        if (obj == null || !obj.has(key)) return def;
-        JsonElement elem = obj.get(key);
-        if (elem == null || elem.isJsonNull() || !elem.isJsonPrimitive()) return def;
-        try {
-            return elem.getAsLong();
-        } catch (NumberFormatException e) {
-            return def;
-        }
+        return ProviderHttp.optLong(obj, key, def);
     }
 
     public static int optInt(JsonObject obj, String key, int def) {
-        if (obj == null || !obj.has(key)) return def;
-        JsonElement elem = obj.get(key);
-        if (elem == null || elem.isJsonNull() || !elem.isJsonPrimitive()) return def;
-        try {
-            return elem.getAsInt();
-        } catch (NumberFormatException e) {
-            return def;
-        }
+        return ProviderHttp.optInt(obj, key, def);
     }
 
     public static boolean optBoolean(JsonObject obj, String key, boolean def) {
-        if (obj == null || !obj.has(key)) return def;
-        JsonElement elem = obj.get(key);
-        if (elem == null || elem.isJsonNull() || !elem.isJsonPrimitive()) return def;
-        try {
-            return elem.getAsBoolean();
-        } catch (Exception e) {
-            return def;
-        }
+        return ProviderHttp.optBoolean(obj, key, def);
     }
 
     public static Integer optNullableInt(JsonObject obj, String key) {
-        if (obj == null || !obj.has(key)) return null;
-        JsonElement elem = obj.get(key);
-        if (elem == null || elem.isJsonNull() || !elem.isJsonPrimitive()) return null;
-        try {
-            return elem.getAsInt();
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return ProviderHttp.optNullableInt(obj, key);
     }
 
     public static String optNullableString(JsonObject obj, String key) {
-        if (obj == null || !obj.has(key)) return null;
-        JsonElement elem = obj.get(key);
-        return (elem != null && !elem.isJsonNull() && elem.isJsonPrimitive()) ? elem.getAsString() : null;
+        return ProviderHttp.optNullableString(obj, key);
     }
 
     public static LocaltsMe parseMe(JsonObject obj) {

@@ -22,6 +22,7 @@ public final class IASConfig {
     public static int liquidProxyRoutePort = 25565;
     public static String hypixelApiKey = "";
     public static String localtsApiKey = "";
+    public static String raveAltsApiKey = "";
     public static boolean hypixelCheckAllowRankedDirect = true;
     public static boolean hypixelCheckAllowUnrankedDirect = false;
     public static boolean hypixelCheckAllowUnknownDirect = false;
@@ -54,6 +55,7 @@ public final class IASConfig {
             liquidProxyRoute = readString(json, "liquidProxyRoute", liquidProxyRoute);
             hypixelApiKey = readString(json, "hypixelApiKey", hypixelApiKey);
             localtsApiKey = readString(json, "localtsApiKey", localtsApiKey);
+            raveAltsApiKey = readString(json, "raveAltsApiKey", raveAltsApiKey);
             if (json.has("liquidProxyPort") && json.get("liquidProxyPort").isJsonPrimitive()) {
                 liquidProxyPort = json.get("liquidProxyPort").getAsInt();
             }
@@ -84,6 +86,7 @@ public final class IASConfig {
                 }
             }
             json.addProperty("localtsApiKey", localtsApiKey != null ? localtsApiKey : "");
+            json.addProperty("raveAltsApiKey", raveAltsApiKey != null ? raveAltsApiKey : "");
             json.addProperty("hypixelApiKey", hypixelApiKey != null ? hypixelApiKey : "");
             Files.write(file.toPath(), json.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Throwable ignored) {

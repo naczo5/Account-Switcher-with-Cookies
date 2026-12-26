@@ -657,6 +657,7 @@ public final class AccountScreen extends Screen {
     private static Screen parentOf(Screen screen) {
         if (screen instanceof ProvidersPopupScreen providers) return providers.parent();
         if (screen instanceof LocaltsPopupScreen localts) return localts.parent();
+        if (screen instanceof RaveAltsPopupScreen raveAlts) return raveAlts.parent();
         if (screen instanceof CookiePopupScreen cookie) return cookie.parent();
         if (screen instanceof AccountScreen accountScreen) return accountScreen.parent();
         return null;
