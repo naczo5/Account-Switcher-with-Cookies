@@ -23,13 +23,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  release:
-    name: 'Build & Create Draft Release'
+  check:
+    name: 'Check Release State'
     runs-on: 'ubuntu-24.04'
-    timeout-minutes: 60
+    timeout-minutes: 5
     permissions:
-      contents: write
-
+      contents: read
+    outputs:
+      skip: ${{ steps.check_release.outputs.skip }}
     steps:
       - name: 'Validate Manual Dispatch Tag'
         if: github.event_name == 'workflow_dispatch'
@@ -41,6 +42,30 @@ jobs:
             exit 1
           fi
 
+      - name: 'Skip If Published Release Already Exists'
+        id: check_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          IS_DRAFT=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" --jq '.draft' 2>/dev/null || echo "missing")
+          if [ "$IS_DRAFT" = "false" ]; then
+            echo "::notice::Published release already exists for tag ${TAG_NAME}; skipping to avoid overwriting assets or release notes."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: 'Build & Create Draft Release'
+    needs: check
+    if: needs.check.outputs.skip != 'true'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 60
+    permissions:
+      contents: write
+
+    steps:
       - name: 'Checkout'
         uses: actions/checkout@v4
         with:
